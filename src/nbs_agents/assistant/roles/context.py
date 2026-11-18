@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from ..drivers import driver_queue, driver_record
 from ..workdir import read_notebook
 
 LOGGER = logging.getLogger(__name__)
@@ -92,8 +93,46 @@ class RoleContext:
 
     def driver_record(self, agent_uid: str, since: float = 0.0) -> list[dict[str, Any]]:
         """A driver session's record entries newer than ``since``."""
-        entries = (self._agent.agent_log.get(agent_uid) or {}).get("log") or []
-        return [e for e in entries if (e.get("t") or 0) > since]
+        return driver_record(self._agent.agent_log, agent_uid, since)
+
+    def driver_queue(self, agent_uid: str) -> list[dict[str, Any]]:
+        """The running and queued items a driver session added, with their reasons."""
+        return driver_queue(self._agent.beamline, agent_uid)
+
+    def record_data(self) -> dict[str, Any]:
+        """The role's whole record for today (a copy is not made: read it only)."""
+        return self._agent.agent_log.get(self.uid) or {}
+
+    # ------------------------------------------------- other roles, by event kind
+
+    def takes(self, kind: str) -> bool:
+        """Whether some role takes events of a kind."""
+        return kind in self._agent.routes
+
+    def busy(self, kind: str, pending_kind: Optional[str] = None) -> bool:
+        """
+        Whether the role that takes ``kind`` has a call running or events
+        waiting (only ``pending_kind`` ones, if given).
+        """
+        state = self._agent.role_for(kind)
+        if state is None:
+            return False
+        return state.call is not None or any(pending_kind is None or e["kind"] == pending_kind for e in state.pending)
+
+    def quiet_since(self, kind: str) -> float:
+        """When the hourly timer of the role that takes ``kind`` last restarted (``AssistantAgent.quiet_since``)."""
+        return self._agent.quiet_since(self._agent.role_for(kind))
+
+    def mark_checkin(self, kind: str = "checkin") -> None:
+        """Restart that role's hourly timer: a check-in was just queued for it."""
+        state = self._agent.role_for(kind)
+        if state is not None:
+            state.last_checkin_t = self._agent.clock()
+
+    @property
+    def last_run_t(self) -> Optional[float]:
+        """When the last run finished, if any did since the start."""
+        return self._agent._last_run_t
 
     def directives(self) -> list[str]:
         """Prompt lines with the role's active directives (also written to ``directives.md``)."""
@@ -183,12 +222,11 @@ class RoleContext:
         """
         self._agent.role_emit(self._state, list(items))
 
-    # ------------------------------------------- the chat role's, until step 5
-
-    def digest_material(self) -> dict[str, Any]:
-        """What a digest call reads (``AssistantAgent.digest_material``)."""
-        return self._agent.digest_material(self._state)
-
-    def recheck_prompt(self, event: dict[str, Any]) -> str:
-        """The prompt for a blind re-check (``AssistantAgent.recheck_prompt``)."""
-        return self._agent.recheck_prompt(event)
+    def queue(self, *items: Any) -> None:
+        """
+        From inside the harness's call into the role (``accept``,
+        ``on_tick``): queue events and carry out actions now, in order; the
+        harness starts the calls when it is done.
+        """
+        for item in items:
+            self._agent.role_act(self._state, item)

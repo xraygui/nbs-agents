@@ -74,7 +74,9 @@ claude = "nbs_agents.assistant.claude_runner:plugin"
 # The assistant's built-in role kinds; a beamline package registers the same
 # kind to replace one, or a new kind to add a role type
 [project.entry-points."nbs_agents.assistant_roles"]
-chat = "nbs_agents.assistant.roles.chat:LegacyChat"
+chat = "nbs_agents.assistant.roles.manager:Summarizer"
+summarizer = "nbs_agents.assistant.roles.manager:Summarizer"
+digest = "nbs_agents.assistant.roles.manager:DigestManager"
 headless = "nbs_agents.assistant.roles.headless:Headless"
 plotter = "nbs_agents.assistant.roles.plotter:Plotter"
 health = "nbs_agents.assistant.roles.health:Health"

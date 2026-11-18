@@ -38,7 +38,6 @@ the queue.
 """
 
 import functools
-import json
 import logging
 import os
 import threading
@@ -56,18 +55,18 @@ from nbs_agents.agentlog import (
 )
 from nbs_agents.catalog import ZMQCatalog, ZMQRun
 from ..cli.config import ASSISTANT_ROLE, ASSISTANT_ROLE_PREFIX, AssistantConfig, RoleConfig
-from ..cli.core import compact_item
 from ..directives import DirectiveStore, directives_text, expired, log_directive
-from ..threads import ThreadStore, seed_text, unseen
+from ..threads import ThreadStore, unseen
 from ..runtypes import RunContext, RunFacts, RunHistory, check_run, reduce_run
 from ..runtypes.base import run_line  # noqa: F401  (re-exported: run lines live with the run types)
 from nbs_agents.constants import AGENT_UID_KEY, CLOSE_AGENT_PLAN, OPEN_AGENT_PLAN
 from .launcher import ClaudeLauncher, LaunchedAgent
 from .timing import served_model_file
-from . import actions, prompting
+from . import actions
 from .roles import role_class
 from .roles.base import URGENT_EVENTS, Accepted
 from .roles.context import SNAPSHOT_LOG_ENTRIES, RoleContext
+from .roles.manager import describe_group, entry_line  # noqa: F401  (re-exported)
 from .roles.plotter import series_key
 from .types import CallResult, Event, Reply
 # Re-exported: callers outside this package (sst-assistant) import these from here.
@@ -82,7 +81,6 @@ SENTINEL_PLANS = (OPEN_AGENT_PLAN, CLOSE_AGENT_PLAN)
 # Sections of notebook/threads.md kept (the newest)
 THREAD_SUMMARIES_KEPT = 40
 # Run fields shown on a driver record entry in a digest
-DIGEST_REFS = ("plan", "scan_id", "exit_status", "run_uid", "item_uid")
 # Calls whose events the record keeps, so a post can be re-checked later
 CALL_EVENTS_KEPT = 30
 HEARTBEAT_S = 30.0
@@ -237,26 +235,6 @@ class Triage:
         return ended
 
 
-def describe_group(runs: list[dict[str, Any]]) -> str:
-    """One line naming a group of runs."""
-    first = runs[0]
-    what = " ".join(str(first.get(k)) for k in ("plan", "sample", "edge") if first.get(k))
-    scans = [r.get("scan_id") for r in runs]
-    span = f"scan {scans[0]}" if len(scans) == 1 else f"scans {scans[0]}-{scans[-1]}"
-    return f"{len(runs)} run(s) of {what} ({span})"
-
-
-def entry_line(entry: dict[str, Any]) -> str:
-    """
-    One driver record entry for a digest: ``HH:MM:SS [kind] text (refs)``,
-    the text whole, its later lines indented.
-    """
-    when = time.strftime("%H:%M:%S", time.localtime(entry.get("t") or 0))
-    refs = ", ".join(f"{k}={entry[k]}" for k in DIGEST_REFS if entry.get(k) is not None)
-    text = (entry.get("text") or "").strip().replace("\n", "\n    ")
-    return f"{when} [{entry.get('kind')}] {text}" + (f" ({refs})" if refs else "")
-
-
 class RoleState:
     """
     One assistant role in the runner: its settings, the events waiting for
@@ -278,8 +256,10 @@ class RoleState:
         self.uid = uid
         self.pending: list[dict[str, Any]] = []
         self.call: Optional[dict[str, Any]] = None
-        # The role's class (``nbs_agents.assistant.roles``), set by the assistant
+        # The role's class (``nbs_agents.assistant.roles``), set by the assistant;
+        # for the chat role, the active one of its managers
         self.impl: Any = None
+        self.managers: dict[str, Any] = {}
         self.last_heartbeat = 0.0
         self.last_checkin_t = 0.0
 
@@ -391,12 +371,6 @@ class AssistantAgent(BaseAgent):
         self._manager_state: Optional[str] = None
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
-        # Digests: per driver session, the newest record entry the last digest
-        # covered; sessions that ended since; group ends waiting for digest_min_s
-        self.digest_since: dict[str, float] = {}
-        self.ended_drivers: list[dict[str, Any]] = []
-        self._digest_wait: list[dict[str, Any]] = []
-        self._last_digest_t = clock()
         # Threads: running calls by thread id
         self.threads = ThreadStore.for_agent_log(agent_log)
         self.thread_calls: dict[str, dict[str, Any]] = {}
@@ -407,7 +381,18 @@ class AssistantAgent(BaseAgent):
         self._proposal_t = 0.0
         # Each role's class, which decides what to do with its events and writes its prompts
         for state in self.roles.values():
-            state.impl = role_class(state.role.role_kind)(state.role, RoleContext(self, state))
+            if not state.chat:
+                state.impl = role_class(state.role.role_kind)(state.role, RoleContext(self, state))
+                continue
+            # The chat role's slot: one manager while no driver runs, one while a driver runs
+            ctx = RoleContext(self, state)
+            idle = role_class(config.manager.idle)(state.role, ctx)
+            driver = idle if config.manager.driver == config.manager.idle else role_class(config.manager.driver)(state.role, ctx)
+            for impl in (idle, driver):
+                if not impl.chat:
+                    raise ValueError(f"[assistant.manager] {impl.kind!r} is not a chat role class")
+            state.managers = {"idle": idle, "driver": driver}
+            state.impl = idle
 
     @property
     def launcher(self) -> Optional[ClaudeLauncher]:
@@ -450,9 +435,7 @@ class AssistantAgent(BaseAgent):
         if not isinstance(agent, ExternalAgent):
             return
         with self._lock:
-            if not self.drivers:
-                # The first digest waits digest_min_s from here, not from the runner's start
-                self._last_digest_t = self.clock()
+            first = not self.drivers
             self.drivers[agent.agent_uid] = {
                 "agent_uid": agent.agent_uid,
                 "record": self.agent_log.key_prefix + agent.agent_uid,
@@ -460,6 +443,8 @@ class AssistantAgent(BaseAgent):
                 "since": self.clock(),
             }
             self._driver_changed()
+            self._tell_managers("driver_opened", f"driver session {agent.agent_uid[:8]} opened",
+                                driver=dict(self.drivers[agent.agent_uid]), first=first)
 
     def on_agent_adopted(self, agent: Any, record: dict) -> None:
         """Note a driver session a previous runner left open."""
@@ -472,10 +457,24 @@ class AssistantAgent(BaseAgent):
             if driver is None:
                 return
             self._driver_changed()
+            self._tell_managers("driver_closed", f"driver session {agent.agent_uid[:8]} ended", driver=driver,
+                                last=not self.drivers)
             if self.digests:
-                self.ended_drivers.append(dict(driver, ended=self.clock()))
-                self._queue_digest(f"driver session {agent.agent_uid[:8]} ended (goal: {driver.get('goal')})")
                 self._dispatch()
+
+    def _tell_managers(self, kind: str, text: str, **payload: Any) -> None:
+        """
+        Give a driver session change to the chat role's managers (the one it
+        hands over from first), then make the right one active: the driver
+        manager while any session is open.
+        """
+        managers = self.chat.managers
+        order = [managers["idle"], managers["driver"]] if kind == "driver_opened" else [managers["driver"], managers["idle"]]
+        for impl in dict.fromkeys(order):
+            event = {"kind": kind, "text": text, "run_uids": [], "t": self.clock(), **payload}
+            if impl.accept(event) is Accepted.QUEUE:
+                self.chat.pending.append(event)
+        self.chat.impl = managers["driver" if self.drivers else "idle"]
 
     # ---------------------------------------------------------------- digests
 
@@ -483,22 +482,6 @@ class AssistantAgent(BaseAgent):
     def digests(self) -> bool:
         """Whether a role takes ``digest`` events; if none does, driver runs get group summaries as before."""
         return "digest" in self.routes
-
-    def _digest_mark(self, agent_uid: str) -> float:
-        """The newest entry of a driver's record that the last digest covered (0 for none)."""
-        if agent_uid not in self.digest_since:
-            saved = (self.agent_log.get(self.chat.uid) or {}).get("digest_since") or {}
-            self.digest_since[agent_uid] = float(saved.get(agent_uid) or 0)
-        return self.digest_since[agent_uid]
-
-    def _queue_digest(self, text: str, run_uids: Optional[list[str]] = None) -> None:
-        """Queue a digest event now, with any group ends that waited for one."""
-        waited = self._digest_wait
-        self._digest_wait = []
-        uids = sorted({u for w in waited for u in w["run_uids"]} | set(run_uids or []))
-        lines = [w["text"] for w in waited] + [text]
-        self._add_event("digest", "; ".join(lines), uids)
-        self._last_digest_t = self.clock()
 
     def _group_ended(self, runs: list[dict[str, Any]], why: str) -> None:
         """
@@ -508,131 +491,9 @@ class AssistantAgent(BaseAgent):
         if not (self.digests and self.driver_active and all(r.get("driver_run") for r in runs)):
             self._group_event(runs, why)
             return
-        text = f"a driver's group finished ({why}): {describe_group(runs)}"
-        uids = [r["uid"] for r in runs]
-        if self.clock() - self._last_digest_t >= self.config.digest_min_s:
-            self._queue_digest(text, uids)
-        else:
-            self._digest_wait.append({"text": text, "run_uids": uids})
-
-    def _check_digest(self) -> None:
-        """Queue a digest when group ends have waited ``digest_min_s``, or hourly while a driver runs."""
-        if not self.digests:
-            return
-        since = self.clock() - self._last_digest_t
-        if self._digest_wait and since >= self.config.digest_min_s:
-            self._queue_digest("digest of the driver groups that finished since the last one")
-        elif self.driver_active and since >= self.config.checkin_s:
-            state = self.roles[self.routes["digest"]]
-            if state.call is not None or any(e["kind"] == "digest" for e in state.pending):
-                return
-            new = any(self._driver_entries(uid) for uid in self.drivers)
-            if new:
-                minutes = round(self.config.checkin_s / 60)
-                self._queue_digest(f"hourly digest: the driver did more in the last {minutes} min")
-            else:
-                self._last_digest_t = self.clock()
-
-    def _driver_entries(self, agent_uid: str) -> list[dict[str, Any]]:
-        """A driver's record entries newer than the last digest."""
-        since = self._digest_mark(agent_uid)
-        entries = (self.agent_log.get(agent_uid) or {}).get("log") or []
-        return [e for e in entries if (e.get("t") or 0) > since]
-
-    def _driver_queue(self, agent_uid: str) -> list[dict[str, Any]]:
-        """The running and queued items a driver session added, with their reasons."""
-        queue = self.beamline.queue() or {}
-        out = []
-        running = queue.get("running_item") or {}
-        if (running.get("meta") or {}).get(AGENT_UID_KEY) == agent_uid:
-            out.append(dict(compact_item(running), running=True))
-        for item in queue.get("items") or []:
-            if (item.get("meta") or {}).get(AGENT_UID_KEY) == agent_uid:
-                out.append(compact_item(item))
-        return out
-
-    def digest_material(self, role: RoleState) -> dict[str, Any]:
-        """
-        What a digest call reads: every driver record entry since the last
-        digest, for the open sessions and those that ended since, and each
-        open session's queued items with their reasons. The entries are also
-        written whole to ``digest/driver-UID8.md`` in the role's working
-        folder, since the prompt holds at most ``digest_chars`` of them.
-
-        Parameters
-        ----------
-        role : RoleState
-            The role making the digest.
-
-        Returns
-        -------
-        dict
-            ``lines`` (prompt lines), ``marks`` (``{agent_uid: t}`` to keep
-            once the digest is posted) and ``ended`` (agent_uids of the ended
-            sessions it covers).
-        """
-        sessions = [(d, True) for d in self.drivers.values()] + [(d, False) for d in self.ended_drivers]
-        budget = max(1000, self.config.digest_chars // max(1, len(sessions)))
-        folder = Path(role.role.workdir).expanduser() / "digest"
-        lines = ["", "## Driver sessions since the last digest"]
-        marks: dict[str, float] = {}
-        for driver, open_ in sessions:
-            uid = driver["agent_uid"]
-            since = self._digest_mark(uid)
-            try:
-                entries = self._driver_entries(uid)
-            except Exception as exc:
-                entries = []
-                LOGGER.exception("Could not read the driver record %s", uid)
-                lines += ["", f"(record {uid} unavailable: {type(exc).__name__}: {exc})"]
-            marks[uid] = max([since] + [e.get("t") or 0 for e in entries])
-            text = "\n".join(entry_line(e) for e in entries) or "(nothing new)"
-            path = folder / f"driver-{uid[:8]}.md"
-            try:
-                folder.mkdir(parents=True, exist_ok=True)
-                path.write_text(f"# Driver session {uid}: record since the last digest\n\n{text}\n")
-                where = f"all of it in digest/{path.name}"
-            except OSError as exc:
-                where = f"could not write digest/{path.name}: {exc}"
-            start = time.strftime("%H:%M:%S", time.localtime(since)) if since else "the session opened"
-            lines += [
-                "",
-                f"### Session {uid[:8]} ({'open' if open_ else 'ended'}), goal: {driver.get('goal') or 'none given'}",
-                f"Its record ({uid}) since {start}: {len(entries)} entries, {where}.",
-            ]
-            if len(text) > budget:
-                text = text[:budget] + f" …(cut; Read digest/{path.name} for the rest)"
-            lines.append(text)
-            if open_:
-                try:
-                    queued = self._driver_queue(uid)
-                    lines += ["Running and queued for it (with the reasons it gave):"]
-                    lines += [json.dumps(q, default=str, separators=(",", ":")) for q in queued] or ["(nothing)"]
-                except Exception as exc:
-                    lines.append(f"(queue unavailable: {type(exc).__name__}: {exc})")
-        if not sessions:
-            lines.append("(no driver session is open or ended since the last digest)")
-        return {"lines": lines, "marks": marks, "ended": [d["agent_uid"] for d in self.ended_drivers]}
-
-    def _digest_done(self, state: RoleState, call: dict[str, Any]) -> None:
-        """A digest call ended well: move the marks on and tag its posts as the digest."""
-        digest = call.get("digest") or {}
-        self.digest_since.update(digest.get("marks") or {})
-        ended = set(digest.get("ended") or [])
-        self.ended_drivers = [d for d in self.ended_drivers if d["agent_uid"] not in ended]
-        for uid in ended:
-            self.digest_since.pop(uid, None)
-        try:
-            self.agent_log.update(
-                self.chat.uid, digest_since={u: t for u, t in self.digest_since.items() if u in self.drivers},
-                last_digest={"t": call["t"], "n": call["n"], "role": state.name},
-            )
-            self.agent_log.annotate(
-                call["uid"], lambda e: e.get("call") == call["n"] and e.get("kind") in ASSISTANT_POST_KINDS,
-                digest=True,
-            )
-        except Exception:
-            LOGGER.exception("Could not record the digest")
+        # The driver manager holds it for a digest
+        self._add_event("group_end", f"group finished ({why}): {describe_group(runs)}", [r["uid"] for r in runs],
+                        role=self.chat, runs=runs, why=why, driver_group=True)
 
     # ------------------------------------------------------------------ record
 
@@ -851,8 +712,8 @@ class AssistantAgent(BaseAgent):
         event = {"kind": kind, "text": text, "run_uids": run_uids or [], "t": self.clock(), **extra}
         if role.impl.accept(event) is not Accepted.QUEUE:
             return
-        event.pop("run", None)
-        event.pop("runs", None)
+        for key in ("run", "runs", "why", "driver_group"):
+            event.pop(key, None)
         role.pending.append(event)
 
     def role_emit(self, state: RoleState, items: list[Any]) -> None:
@@ -864,6 +725,22 @@ class AssistantAgent(BaseAgent):
             for item in items:
                 actions.execute(self, state, item)
             self._dispatch()
+
+    def role_act(self, state: RoleState, item: Any) -> None:
+        """Carry out a role's event or action now (``RoleContext.queue``); the caller holds the lock."""
+        actions.execute(self, state, item)
+
+    def role_for(self, kind: str) -> Optional[RoleState]:
+        """The role that takes events of a kind, if any."""
+        name = self.routes.get(kind)
+        return self.roles[name] if name is not None else None
+
+    def _impls(self) -> list[Any]:
+        """Every role class, the chat role's managers (both, the driver one first) included."""
+        out = []
+        for state in self.roles.values():
+            out += [state.managers["driver"], state.managers["idle"]] if state.chat else [state.impl]
+        return list(dict.fromkeys(out))
 
     # ------------------------------------------------------------------ timer
 
@@ -879,13 +756,12 @@ class AssistantAgent(BaseAgent):
             self._check_operator()
             self._check_requests()
             self._check_idle()
-            self._check_digest()
-            self._check_quiet_hour()
+            for impl in self._impls():
+                state = self.roles[impl.name]
+                for item in impl.on_tick(self.clock()):
+                    actions.execute(self, state, item)
             self._check_directives()
             self._check_timeout()
-            for state in self.roles.values():
-                for item in state.impl.on_tick(self.clock()):
-                    actions.execute(self, state, item)
             self._dispatch()
             self._check_threads()
             self._beat()
@@ -972,20 +848,6 @@ class AssistantAgent(BaseAgent):
                 latest = max(latest, entry.get("t") or 0)
         return latest
 
-    def _check_quiet_hour(self) -> None:
-        name = self.routes.get("checkin")
-        if name is None or self._last_run_t is None or (self.digests and self.driver_active):
-            return
-        state = self.roles[name]
-        if state.call is not None or state.pending:
-            return
-        since = self.quiet_since(state)
-        if self._last_run_t <= since or self.clock() - since < self.config.checkin_s:
-            return
-        state.last_checkin_t = self.clock()
-        minutes = round(self.config.checkin_s / 60)
-        self._add_event("checkin", f"hourly check-in: runs finished in the last {minutes} min with no post from you")
-
     def _check_timeout(self) -> None:
         for state in self.roles.values():
             call = state.call
@@ -1069,93 +931,6 @@ class AssistantAgent(BaseAgent):
         role = role or self.chat
         return role.impl.ctx.snapshot(parts=role.impl.snapshot_parts(), hide=hide)
 
-    def _intro(self, role: RoleState) -> list[str]:
-        return prompting.intro(role.name, role.uid, role.chat)
-
-    def build_prompt(self, events: list[dict[str, Any]], role: Optional[RoleState] = None,
-                     digest: Optional[dict[str, Any]] = None) -> str:
-        """
-        The prompt for one call of ``role`` (the chat role if omitted), as its
-        class writes it.
-
-        Parameters
-        ----------
-        events : list of dict
-            Pending events, oldest first.
-        role : RoleState, optional
-            The role making the call.
-        digest : dict, optional
-            ``digest_material`` for a call with ``digest`` events; read here if omitted.
-
-        Returns
-        -------
-        str
-            Prompt text.
-        """
-        role = role or self.chat
-        if events and events[0]["kind"] == "recheck":
-            return self.recheck_prompt(events[0])
-        if digest is None and any(e["kind"] == "digest" for e in events):
-            digest = self.digest_material(role)
-        return role.impl.prompt(events, digest)
-
-    def recheck_prompt(self, event: dict[str, Any]) -> str:
-        """
-        The prompt for a blind re-check of one of the chat role's posts.
-
-        The call gets the events behind the post (kept in the record's
-        ``call_events``) and a snapshot without the posts of that call or
-        earlier re-checks of it, so it forms its own view.
-
-        Parameters
-        ----------
-        event : dict
-            A ``recheck`` event, with the ``post`` to re-check.
-
-        Returns
-        -------
-        str
-            Prompt text.
-        """
-        post = event["post"]
-        when = time.strftime("%H:%M:%S", time.localtime(post["t"]))
-        record = self.agent_log.get(self.chat.uid) or {}
-        behind = (record.get("call_events") or {}).get(str(post.get("call"))) or []
-        lines = self._intro(self.chat) + [
-            "",
-            f"The operator asked for a blind re-check of the {post['kind']} the assistant posted at {when}.",
-            "You do not see that post, on purpose: form your own view from the data. Do not look it up in the",
-            "record (`nbs-cli log`) before you have posted yours.",
-        ]
-        if behind:
-            lines.append("The events behind that post were:")
-            for e in behind:
-                line = f"- [{e.get('kind')}] {e.get('text')}"
-                if e.get("run_uids"):
-                    line += f" (runs: {' '.join(e['run_uids'])})"
-                lines.append(line)
-        elif post.get("run_uids"):
-            lines.append(f"It was about runs {' '.join(post['run_uids'])}.")
-        else:
-            lines.append("Its events are no longer known: look at the runs and the state around that time.")
-        note = event.get("note")
-        if note:
-            lines.append(f"The operator added: {note}")
-
-        def hide(e):
-            if e.get("kind") not in ASSISTANT_POST_KINDS:
-                return False
-            if post.get("call") is not None and e.get("call") == post.get("call"):
-                return True
-            return e.get("t") == post["t"] or e.get("recheck_of") == post["t"]
-
-        lines += self.snapshot(hide=hide, role=self.chat)
-        lines.append(
-            f"Post your own view once with `nbs-cli post --kind {post['kind']} --file notebook/post.md`"
-            " (as an alert if the operator must act), then end your turn."
-        )
-        return "\n".join(lines)
-
     def _dispatch(self) -> None:
         for state in self.roles.values():
             self._dispatch_role(state)
@@ -1175,7 +950,9 @@ class AssistantAgent(BaseAgent):
             state.pending.remove(recheck)
         else:
             events, state.pending = state.pending, []
-        spec = state.impl.plan_call(events)
+        # A batch with a digest is the driver manager's to write
+        impl = state.managers["driver"] if state.chat and any(e["kind"] == "digest" for e in events) else state.impl
+        spec = impl.plan_call(events)
         if spec is None:
             return
         model, prompt, digest = spec.model, spec.prompt, spec.keep.get("digest")
@@ -1203,7 +980,7 @@ class AssistantAgent(BaseAgent):
             "log_len": len(record.get("log") or []),
             "requests": [e["request"] for e in events if e.get("request")],
             "digest": digest and {"marks": digest["marks"], "ended": digest["ended"]},
-            "spec": spec, "events": events,
+            "spec": spec, "events": events, "impl": impl,
         }
         run_uids = sorted({u for e in events for u in e["run_uids"]})
         kept = dict(list((record.get("call_events") or {}).items())[-(CALL_EVENTS_KEPT - 1):])
@@ -1286,13 +1063,6 @@ class AssistantAgent(BaseAgent):
                     LOGGER.exception("Failed to record the assistant call exit")
                 if not state.chat:
                     self._save_notebook(state)
-                result = CallResult(
-                    spec=call["spec"], events=[Event.from_dict(e) for e in call["events"]], returncode=returncode,
-                    timed_out=bool(call.get("timed_out")), log_path=launched.log_path, served_model=served,
-                    posts=[], final_text=None,
-                )
-                for action in state.impl.on_call_done(result):
-                    actions.execute(self, state, action)
                 if call.get("requests"):
                     self._forward_replies(state, call, launched.log_path)
                 if returncode != 0:
@@ -1302,8 +1072,13 @@ class AssistantAgent(BaseAgent):
                     self._check_answered(state, call, launched.log_path)
                 elif "recheck" in call["reasons"]:
                     self._check_answered(state, call, launched.log_path, ASSISTANT_POST_KINDS, "its re-check")
-                if returncode == 0 and "digest" in call["reasons"]:
-                    self._digest_done(state, call)
+                result = CallResult(
+                    spec=call["spec"], events=[Event.from_dict(e) for e in call["events"]], returncode=returncode,
+                    timed_out=bool(call.get("timed_out")), log_path=launched.log_path, served_model=served,
+                    posts=[], final_text=None, n=call["n"], started=call["t"],
+                )
+                for action in call["impl"].on_call_done(result):
+                    actions.execute(self, state, action)
             self._dispatch()
             if call is not None and any(r.get("thread") for r in call.get("requests") or []):
                 self._check_threads()
@@ -1349,89 +1124,6 @@ class AssistantAgent(BaseAgent):
             except Exception:
                 LOGGER.exception("Could not prune old threads")
 
-    def thread_prompt(self, thread: dict[str, Any], resume: bool) -> str:
-        """
-        The prompt for a thread call: what is new in the thread since the
-        manager last saw it. A first call (or one that cannot resume the
-        thread's session) also gets the seed, the earlier messages, the
-        snapshot and how to answer.
-
-        Parameters
-        ----------
-        thread : dict
-            The thread.
-        resume : bool
-            Whether the call resumes the thread's Claude session.
-
-        Returns
-        -------
-        str
-            Prompt text.
-        """
-        messages = thread.get("messages") or []
-        seen = thread.get("seen") or 0
-
-        def listed(ms):
-            out = []
-            for m in ms:
-                when = time.strftime("%H:%M:%S", time.localtime(m.get("t") or 0))
-                who = m.get("by") or (f"the {m['role']} role" if m.get("role") else m.get("source") or "")
-                verb = {"question": "asked", "reply": "replied", "answer": "answered"}.get(m.get("kind"), "noted")
-                out.append(f"- {when} {who or m.get('kind')} {verb}: {m.get('text', '')}")
-            return out
-
-        answer = (f"Your final message is your answer: the runner shows it to the person in thread {thread['id']}."
-                  " Do not use `nbs-cli post` for it.")
-        if resume:
-            return "\n".join([f"New in thread {thread['id']} since your last answer:"] + listed(messages[seen:])
-                             + ["", answer])
-        lines = self._intro(self.chat) + [
-            "",
-            f"A person asked you a question. This conversation is thread {thread['id']}: you answer it here,"
-            " and their follow-ups resume this conversation.",
-            seed_text(thread.get("seed") or {}),
-        ]
-        if seen:
-            lines += ["", "Earlier in this thread:"] + listed(messages[:seen])
-        lines += ["", "New:" if seen else "The question:"] + listed(messages[seen:])
-        lines += self.snapshot(role=self.chat)
-        lines += self.directive_lines(self.chat)
-        folder = f"notebook/threads/{thread['id']}"
-        lines += [
-            "",
-            answer,
-            "- To see what another assistant role saw or did, read it first with `nbs-cli role show NAME`"
-            " (its tile, record and notebook). Use `nbs-cli role request NAME \"...\"` only when you need that"
-            " role's own tools (a re-plot with other keys, a re-check with its rules). Its answer comes back into"
-            " this thread and resumes you.",
-            "- If the person tells you something a role should keep doing or stop doing (\"U6 is known to charge,"
-            " stop alerting on it\"), propose it: write it to"
-            f" `{folder}/directive.md`, then `nbs-cli directive propose ROLE --file {folder}/directive.md"
-            " --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in"
-            " your answer that you proposed it and what it would change.",
-            "- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or"
-            " aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a"
-            " plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the"
-            " plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with"
-            " `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K]"
-            " [--norm K|none] [--x K] [--kind ratio|normalized|raw] [--average|--no-average] [--exclude RUN]"
-            " --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it."
-            " The health role also works by fixed rules; a directive reaches it only when it calls its model to"
-            " explain a change.",
-            f"- Keep scratch files for this thread under `{folder}/`.",
-        ]
-        return "\n".join(lines)
-
-    def thread_close_prompt(self, thread: dict[str, Any]) -> str:
-        """The prompt that asks a quiet thread's session for its closing summary."""
-        minutes = round(self.config.thread_idle_s / 60)
-        return (
-            f"Thread {thread['id']} has been quiet for {minutes} min and is closing. Reply with a summary of two to"
-            " four lines: what was asked, what you found, any directive proposed, and anything left open. Your"
-            " final message is the summary; it goes into notebook/threads.md, which later calls read. Run no"
-            " commands."
-        )
-
     def _thread_call(self, thread: dict[str, Any], closing: bool = False, fresh: bool = False) -> None:
         """
         Start a call for a thread: an answer to what is new in it, or its
@@ -1446,8 +1138,11 @@ class AssistantAgent(BaseAgent):
             return
         if fresh:
             thread = self.threads.update(thread_id, session_id=str(uuid.uuid4()), started=False)
-        model = state.role.model if closing else state.role.alert_model
-        prompt = self.thread_close_prompt(thread) if closing else self.thread_prompt(thread, resume)
+        spec = state.impl.close_conversation(thread) if closing else state.impl.conversation_call(thread, resume)
+        if spec is None:
+            self._close_thread(thread, None)
+            return
+        model, prompt = spec.model, spec.prompt
         args = ["--role", "assistant"]
         if model:
             args += ["--model", model]

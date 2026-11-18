@@ -159,8 +159,9 @@ class DigestTests(ManagerCase):
         self.open_driver()
         self.agent.on_agent_closed(driver())
         self.launcher.finish(1)
-        self.assertEqual(self.agent.digest_since.get("d1", 0), 0)
-        self.assertEqual([d["agent_uid"] for d in self.agent.ended_drivers], ["d1"])
+        digests = self.agent.chat.managers["driver"]
+        self.assertEqual(digests.marks.get("d1", 0), 0)
+        self.assertEqual([d["agent_uid"] for d in digests.ended], ["d1"])
 
     def test_group_ends_wait_for_digest_min_s(self):
         self.open_driver()
@@ -215,6 +216,62 @@ class DigestTests(ManagerCase):
     def test_entry_line(self):
         line = entry_line({"t": 0, "kind": "note", "text": "one\ntwo", "plan": "c_xas"})
         self.assertTrue(line.endswith("[note] one\n    two (plan=c_xas)"))
+
+
+class ManagerSlotTests(ManagerCase):
+    def test_managers_swap_with_driver_sessions(self):
+        managers = self.agent.chat.managers
+        self.assertEqual((type(managers["idle"]).__name__, type(managers["driver"]).__name__),
+                         ("Summarizer", "DigestManager"))
+        self.assertIs(self.agent.chat.impl, managers["idle"])
+        self.agent.on_agent_opened(driver("d1"))
+        self.agent.on_agent_opened(driver("d2"))
+        self.assertIs(self.agent.chat.impl, managers["driver"])
+        self.agent.on_agent_closed(driver("d1"))
+        self.assertIs(self.agent.chat.impl, managers["driver"])
+        self.launcher.finish(0)
+        self.agent.on_agent_closed(driver("d2"))
+        self.assertIs(self.agent.chat.impl, managers["idle"])
+        # Each close asked for a digest, written by the driver manager
+        self.assertEqual([c["env"]["NBS_ASSISTANT_PROMPT"].count("[digest]") for c in self.launcher.calls], [1, 1])
+
+    def test_digest_state_survives_a_restart(self):
+        self.agent.on_agent_opened(driver("d1"))
+        self.agent.on_run_stop(driver_run("r1", 1, sample="U6"))
+        self.agent.on_run_stop(driver_run("r2", 2, sample="U7"))
+        self.assertEqual(self.launcher.calls, [])
+        self.agent.on_agent_opened(driver("d2"))
+        self.agent.on_agent_closed(driver("d2"))
+        self.launcher.finish(1)
+        # A new runner on the same records
+        again = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
+                               clock=self.clock, launcher=Launcher())
+        digests = again.chat.managers["driver"]
+        digests.load()
+        self.assertEqual([d["agent_uid"] for d in digests.ended], ["d2"])
+        self.assertEqual(digests.wait, [])
+        self.assertIn("digest_marks", self.log.get(self.main)["role_state"])
+
+    def test_held_group_ends_survive_a_restart(self):
+        self.agent.on_agent_opened(driver("d1"))
+        self.agent.on_run_stop(driver_run("r1", 1, sample="U6"))
+        self.agent.on_run_stop(driver_run("r2", 2, sample="U7"))
+        again = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
+                               clock=self.clock, launcher=Launcher())
+        digests = again.chat.managers["driver"]
+        digests.load()
+        self.assertEqual([w["run_uids"] for w in digests.wait], [["r1"]])
+
+    def test_manager_kinds_are_checked(self):
+        from nbs_agents.cli.config import read_manager
+
+        self.assertEqual(read_manager({"idle": "digest", "driver": "digest"}).idle, "digest")
+        with self.assertRaisesRegex(ValueError, "must be a role kind"):
+            read_manager({"idle": "nope"})
+        with self.assertRaisesRegex(ValueError, "Unknown"):
+            read_manager({"busy": "digest"})
+        with self.assertRaisesRegex(ValueError, "digests are the chat role's"):
+            read_roles({"manager": {"mode": "chat"}, "x": {"triggers": ["digest"]}})
 
 
 class ThreadTests(ManagerCase):

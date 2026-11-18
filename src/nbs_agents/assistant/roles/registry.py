@@ -15,8 +15,13 @@ from typing import Any
 ROLES_ENTRY_POINT = "nbs_agents.assistant_roles"
 CHAT_KIND = "chat"
 HEADLESS_KIND = "headless"
+SUMMARIZER_KIND = "summarizer"
+DIGEST_KIND = "digest"
 BUILTIN_ROLES = {
-    CHAT_KIND: "nbs_agents.assistant.roles.chat:LegacyChat",
+    # "chat" is the chat role's own kind: the managers' slot ([assistant.manager]) picks its classes
+    CHAT_KIND: "nbs_agents.assistant.roles.manager:Summarizer",
+    SUMMARIZER_KIND: "nbs_agents.assistant.roles.manager:Summarizer",
+    DIGEST_KIND: "nbs_agents.assistant.roles.manager:DigestManager",
     HEADLESS_KIND: "nbs_agents.assistant.roles.headless:Headless",
     "plotter": "nbs_agents.assistant.roles.plotter:Plotter",
     "health": "nbs_agents.assistant.roles.health:Health",

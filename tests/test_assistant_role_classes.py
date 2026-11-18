@@ -11,7 +11,7 @@ from nbs_agents.assistant import roles as roles_module
 from nbs_agents.assistant.agent import AssistantAgent
 from nbs_agents.assistant.roles import role_class, role_classes
 from nbs_agents.assistant.roles.base import Accepted, Role
-from nbs_agents.assistant.roles.chat import LegacyChat
+from nbs_agents.assistant.roles.manager import DigestManager, Summarizer
 from nbs_agents.assistant.roles.headless import Headless
 from nbs_agents.assistant.roles.health import Health
 from nbs_agents.assistant.roles.integrity import Integrity
@@ -81,7 +81,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_builtins(self):
         self.assertEqual({k: v for k, v in role_classes().items() if k in roles_module.BUILTIN_ROLES}, {
-            "chat": LegacyChat, "headless": Headless, "plotter": Plotter, "health": Health, "integrity": Integrity})
+            "chat": Summarizer, "summarizer": Summarizer, "digest": DigestManager, "headless": Headless, "plotter": Plotter, "health": Health, "integrity": Integrity})
         with self.assertRaisesRegex(KeyError, "known"):
             role_class("nope")
 
@@ -117,6 +117,26 @@ class RegistryTests(unittest.TestCase):
             self.assertIs(role_class("echo"), Echo)
             roles = read_roles({"manager": {"mode": "chat"}, "e": {"kind": "echo", "triggers": ["checkin"]}})
             self.assertEqual(roles["e"].role_kind, "echo")
+
+
+class LoudSummarizer(Summarizer):
+    """A plugin that replaces the summarizer: every group end is urgent."""
+
+    def model_for(self, events):
+        return self.cfg.alert_model
+
+
+class SummarizerPluginTests(RoleCase):
+    def test_plugin_replaces_the_summarizer(self):
+        role_classes.cache_clear()
+        self.addCleanup(role_classes.cache_clear)
+        with patch.object(importlib.metadata, "entry_points", fake_entry_points({roles_module.ROLES_ENTRY_POINT: [
+            ("summarizer", "test_assistant_role_classes:LoudSummarizer"),
+        ]})):
+            self.make({"manager": {"mode": "chat"}})
+            self.assertIsInstance(self.agent.chat.impl, LoudSummarizer)
+            self.assertIsInstance(self.agent.chat.managers["driver"], DigestManager)
+            self.assertEqual(self.agent.chat.impl.plan_call([event("group_end")]).model, "opus")
 
 
 class PluginRoleTests(RoleCase):
