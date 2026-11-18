@@ -71,6 +71,15 @@ claude = "nbs_agents.agents.external:ExternalAgent"
 [project.entry-points."nbs_agents.runner"]
 claude = "nbs_agents.assistant.claude_runner:plugin"
 
+# The assistant's built-in role kinds; a beamline package registers the same
+# kind to replace one, or a new kind to add a role type
+[project.entry-points."nbs_agents.assistant_roles"]
+chat = "nbs_agents.assistant.roles.chat:LegacyChat"
+headless = "nbs_agents.assistant.roles.headless:Headless"
+plotter = "nbs_agents.assistant.roles.plotter:Plotter"
+health = "nbs_agents.assistant.roles.health:Health"
+integrity = "nbs_agents.assistant.roles.integrity:Integrity"
+
 [project.entry-points."nbs_agents.launchers"]
 claude = "nbs_agents.assistant.launcher:claude_launch_parameters"
 

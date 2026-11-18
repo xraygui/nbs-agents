@@ -201,12 +201,15 @@ class Tile:
     text : str
         Tile text.
     figure : str or None, optional
-        An attachment link to show with it.
+        An attachment link to show with it (``att:ID``).
+    run_uids : tuple of str, optional
+        The runs it is about.
     """
 
     severity: str
     text: str
     figure: Optional[str] = None
+    run_uids: tuple[str, ...] = ()
 
 
 @dataclass

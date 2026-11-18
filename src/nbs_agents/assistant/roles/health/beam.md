@@ -1,0 +1,1 @@
+The runner has already written your tile from the beam map and status PVs. Explain the change in one or two lines: what it means for running and queued scans, the likely cause (nbs-cli beam --full shows the map), and whether a person must act. Post that to your tile with the same severity, or alert only if a person must act now.

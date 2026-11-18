@@ -14,6 +14,7 @@ from typing import Any, Optional
 from nbs_agents.config import AGENT_LOG_TABLE, AgentLogConfig, AgentsConfig, plugin_defaults, read_config_file  # noqa: F401
 from nbs_agents.agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY
 from nbs_agents.paths import paths
+from nbs_agents.assistant.roles.registry import CHAT_KIND, HEADLESS_KIND, role_kinds
 from nbs_agents.runtypes import BUILTIN_RUN_TYPES
 
 ASSISTANT_TABLE = "assistant"
@@ -348,7 +349,11 @@ class RoleConfig:
         ``health`` keeps the tile from the beam map and status PVs, calling
         the model only to explain a change for the worse; ``integrity`` gets
         the prompt for a differential diagnosis of alerts and flags. Empty
-        for none.
+        for none. An alias for ``kind``.
+    kind : str
+        The role class (``nbs_agents.assistant.roles``): ``chat`` and
+        ``headless`` (the defaults for each mode), ``plotter``, ``health``,
+        ``integrity``, or one a beamline package registers.
     """
 
     name: str
@@ -360,10 +365,16 @@ class RoleConfig:
     sinks: Optional[list[str]] = None
     workdir: str = ""
     worker: str = ""
+    kind: str = ""
 
     @property
     def chat(self) -> bool:
         return self.mode == "chat"
+
+    @property
+    def role_kind(self) -> str:
+        """The role class's kind: ``kind``, else ``worker``, else ``chat`` or ``headless``."""
+        return self.kind or self.worker or (CHAT_KIND if self.chat else HEADLESS_KIND)
 
 
 def read_roles(table: Optional[dict[str, Any]]) -> dict[str, RoleConfig]:
@@ -413,19 +424,26 @@ def read_roles(table: Optional[dict[str, Any]]) -> dict[str, RoleConfig]:
                 if setting == "triggers":
                     hint = " (questions, re-checks and replies always go to the chat role)"
                 raise ValueError(f"{where} unknown {setting} {bad}; use {list(allowed)}{hint}")
-        if role.worker:
-            if role.worker not in ROLE_WORKERS:
-                raise ValueError(f"{where} worker must be one of {sorted(ROLE_WORKERS)}, not {role.worker!r}")
+        if role.worker and role.kind and role.worker != role.kind:
+            raise ValueError(f"{where} worker is an old name for kind; set one of them, not {role.worker!r} and {role.kind!r}")
+        if role.worker and role.worker not in ROLE_WORKERS:
+            raise ValueError(f"{where} worker must be one of {sorted(ROLE_WORKERS)}, not {role.worker!r}")
+        kind = role.kind or role.worker
+        if kind and kind not in role_kinds():
+            raise ValueError(f"{where} kind must be one of {sorted(role_kinds())}, not {kind!r}")
+        if kind in (CHAT_KIND, HEADLESS_KIND) and (kind == CHAT_KIND) != role.chat:
+            raise ValueError(f"{where} kind {kind!r} is for the {'chat' if kind == CHAT_KIND else 'headless'} roles")
+        if kind in ROLE_WORKERS:
             if role.chat:
                 raise ValueError(f"{where} the chat role has no worker")
-            missing = [t for t in ROLE_WORKERS[role.worker] if t not in (role.triggers or [])]
+            missing = [t for t in ROLE_WORKERS[kind] if t not in (role.triggers or [])]
             if missing:
-                raise ValueError(f"{where} the {role.worker} worker needs triggers {missing}")
-            taken = [t for t in WORKER_REFUSES.get(role.worker, ()) if t in (role.triggers or [])]
+                raise ValueError(f"{where} the {kind} worker needs triggers {missing}")
+            taken = [t for t in WORKER_REFUSES.get(kind, ()) if t in (role.triggers or [])]
             if taken:
-                raise ValueError(f"{where} the {role.worker} worker does not take {taken}; leave them to the chat role")
-            if role.worker in ("plotter", "health") and "tile" not in (role.sinks or ["tile"]):
-                raise ValueError(f"{where} the {role.worker} worker needs the tile sink")
+                raise ValueError(f"{where} the {kind} worker does not take {taken}; leave them to the chat role")
+            if kind in ("plotter", "health") and "tile" not in (role.sinks or ["tile"]):
+                raise ValueError(f"{where} the {kind} worker needs the tile sink")
         out[name] = role
     if not out:
         return out
