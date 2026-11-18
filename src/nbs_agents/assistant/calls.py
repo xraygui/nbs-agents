@@ -41,7 +41,7 @@ class Call:
         When it started.
     owner : callable
         ``owner(call, result)``, called on exit with the assistant's lock held.
-    events : list of dict
+    events : list of Event
         The events it answers.
     log_len : int or None
         Entries in the ``uid`` record before the call, to find its posts; None for none.
@@ -61,7 +61,7 @@ class Call:
     spec: CallSpec
     t: float
     owner: Callable[["Call", CallResult], None]
-    events: list[dict[str, Any]] = field(default_factory=list)
+    events: list[Event] = field(default_factory=list)
     log_len: Optional[int] = None
     info: dict[str, Any] = field(default_factory=dict)
     timed_out: bool = False
@@ -114,7 +114,7 @@ class CallRunner:
 
     def launch(self, call_id: str, launcher: Any, uid: str, driver: str, spec: CallSpec, cli_role: str,
                owner: Callable[[Call, CallResult], None], env: Optional[dict[str, str]] = None,
-               events: Optional[list[dict[str, Any]]] = None, log_len: Optional[int] = None,
+               events: Optional[list[Event]] = None, log_len: Optional[int] = None,
                info: Optional[dict[str, Any]] = None) -> Call:
         """
         Start a call.
@@ -137,7 +137,7 @@ class CallRunner:
             Called with ``(call, result)`` when it ends.
         env : dict, optional
             More environment variables (``NBS_ASSISTANT_CALL``, ...).
-        events : list of dict, optional
+        events : list of Event, optional
             The events it answers.
         log_len : int, optional
             Entries in the ``uid`` record now, to find its posts later.
@@ -195,7 +195,7 @@ class CallRunner:
             except Exception:
                 LOGGER.exception("Could not read the posts of call %s", call.id)
         return CallResult(
-            spec=call.spec, events=[Event.from_dict(e) for e in call.events], returncode=returncode,
+            spec=call.spec, events=list(call.events), returncode=returncode,
             timed_out=call.timed_out, log_path=log_path, served_model=served, posts=posts,
             final_text=None if failed else (final.get("result") or None), n=call.info.get("n"), started=call.t,
             error=(final.get("result") or "") if failed else None,

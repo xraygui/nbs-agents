@@ -135,13 +135,13 @@ class LaunchFailureTests(AgentCase):
         self.launcher.fail = 2
         self.group_end()
         self.assertEqual(self.launcher.calls, [])
-        self.assertEqual([e["launch_failures"] for e in self.agent.chat.pending], [1])
+        self.assertEqual([e.payload["launch_failures"] for e in self.agent.chat.pending], [1])
         # Not again before the next tick
         self.agent._dispatch()
-        self.assertEqual(self.agent.chat.pending[0]["launch_failures"], 1)
+        self.assertEqual(self.agent.chat.pending[0].payload["launch_failures"], 1)
         self.clock.t += self.config.poll_s
         self.agent.tick()
-        self.assertEqual(self.agent.chat.pending[0]["launch_failures"], 2)
+        self.assertEqual(self.agent.chat.pending[0].payload["launch_failures"], 2)
         self.clock.t += self.config.poll_s
         self.agent.tick()
         self.assertEqual(len(self.launcher.calls), 1)
@@ -161,7 +161,7 @@ class LaunchFailureTests(AgentCase):
         self.launcher.fail = 1
         self.group_end()
         self.agent._add_event("checkin", "hourly", role=self.agent.chat)
-        self.assertEqual([e["kind"] for e in self.agent.chat.pending], ["group_end", "checkin"])
+        self.assertEqual([e.kind for e in self.agent.chat.pending], ["group_end", "checkin"])
 
 
 class ConversationTests(AgentCase):

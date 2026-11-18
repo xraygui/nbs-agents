@@ -102,9 +102,9 @@ class Health(Role):
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
-    def instructions(self, events: list[dict[str, Any]]) -> list[str]:
+    def instructions(self, events: list[Event]) -> list[str]:
         """For a ``beam`` call: explain the change the tile already shows."""
-        if "beam" not in {e["kind"] for e in events}:
+        if "beam" not in {e.kind for e in events}:
             return []
         return [""] + prompting.template(__name__, "beam.md")
 

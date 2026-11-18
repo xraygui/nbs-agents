@@ -404,7 +404,7 @@ class ModelAndRecheckTests(unittest.TestCase):
         self.log.request_recheck(self.uid, target["t"], model="claude-fable-5-1", text="look at i0 too", source="gui")
         agent.on_run_stop(xas_run("b", 4, sample="s9", jump=0.05, noise=0.05))
         agent.tick()
-        self.assertEqual({e["kind"] for e in agent.pending} >= {"recheck", "flag"}, True)
+        self.assertEqual({e.kind for e in agent.pending} >= {"recheck", "flag"}, True)
         self.launcher.finish(0)
         self.assertEqual(len(self.launcher.calls), 2)
         call = self.launcher.calls[1]

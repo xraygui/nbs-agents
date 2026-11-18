@@ -117,7 +117,7 @@ class RoleContext:
         state = self._agent.role_for(kind)
         if state is None:
             return False
-        return state.call is not None or any(pending_kind is None or e["kind"] == pending_kind for e in state.pending)
+        return state.call is not None or any(pending_kind is None or e.kind == pending_kind for e in state.pending)
 
     def quiet_since(self, kind: str) -> float:
         """When the hourly timer of the role that takes ``kind`` last restarted (``AssistantAgent.quiet_since``)."""

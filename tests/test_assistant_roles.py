@@ -189,7 +189,7 @@ class RoutingTests(unittest.TestCase):
         self.agent.on_run_stop(xas_run("r1", 1))
         self.agent.on_run_stop(xas_run("r2", 2))
         self.assertEqual(len(self.calls("plotter")), 1, "the second run waits for the first call")
-        self.assertEqual([e["kind"] for e in self.agent.roles["plotter"].pending], ["run"])
+        self.assertEqual([e.kind for e in self.agent.roles["plotter"].pending], ["run"])
         self.launchers["plotter"].finish()
         self.assertEqual(len(self.calls("plotter")), 2)
         self.assertIn("r2", self.calls("plotter")[1]["env"]["NBS_ASSISTANT_PROMPT"])

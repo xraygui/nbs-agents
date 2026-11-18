@@ -67,7 +67,7 @@ from .roles.base import URGENT_EVENTS, Accepted
 from .roles.context import SNAPSHOT_LOG_ENTRIES, RoleContext
 from .roles.manager import describe_group, entry_line  # noqa: F401  (re-exported)
 from .roles.plotter import series_key
-from .types import CallResult, Reply
+from .types import CallResult, Event, Reply
 # Re-exported: callers outside this package (sst-assistant) import these from here.
 from .workdir import SKILL_DIR, final_result, last_reply, prepare_workdir, read_notebook, set_settings_role  # noqa: F401
 from nbs_agents.agents.base import BaseAgent
@@ -474,7 +474,7 @@ class AssistantAgent(BaseAgent):
         managers = self.chat.managers
         order = [managers["idle"], managers["driver"]] if kind == "driver_opened" else [managers["driver"], managers["idle"]]
         for impl in dict.fromkeys(order):
-            event = {"kind": kind, "text": text, "run_uids": [], "t": self.clock(), **payload}
+            event = Event(kind, text, self.clock(), payload=dict(payload))
             if impl.accept(event) is Accepted.QUEUE:
                 self.chat.pending.append(event)
         self.chat.impl = managers["driver" if self.drivers else "idle"]
@@ -703,11 +703,11 @@ class AssistantAgent(BaseAgent):
             if name is None:
                 return
             role = self.roles[name]
-        event = {"kind": kind, "text": text, "run_uids": run_uids or [], "t": self.clock(), **extra}
+        event = Event(kind, text, self.clock(), tuple(run_uids or ()), payload=dict(extra))
         if role.impl.accept(event) is not Accepted.QUEUE:
             return
         for key in ("run", "runs", "why", "driver_group"):
-            event.pop(key, None)
+            event.payload.pop(key, None)
         role.pending.append(event)
 
     def role_emit(self, state: RoleState, items: list[Any]) -> None:
@@ -806,10 +806,8 @@ class AssistantAgent(BaseAgent):
         if post is None:
             self.log("error", f"cannot re-check: no post at {want.get('t')} in {self.chat.uid}")
             return
-        event = {
-            "kind": "recheck", "text": message.get("text", ""), "run_uids": list(post.get("run_uids") or []),
-            "t": self.clock(), "model": want.get("model") or None, "note": want.get("note"), "post": post,
-        }
+        event = Event("recheck", message.get("text", ""), self.clock(), tuple(post.get("run_uids") or ()),
+                      payload={"model": want.get("model") or None, "note": want.get("note"), "post": post})
         self.chat.pending.append(event)
 
     def _check_idle(self) -> None:
@@ -923,29 +921,29 @@ class AssistantAgent(BaseAgent):
         if state.launch_failed_t is not None and self.clock() - state.launch_failed_t < self.config.poll_s:
             return
         if state.launcher is None:
-            if any(e["kind"] in URGENT_EVENTS for e in state.pending):
-                LOGGER.warning("Assistant %s has events but no launcher: %s", state.name, [e["text"] for e in state.pending])
+            if any(e.kind in URGENT_EVENTS for e in state.pending):
+                LOGGER.warning("Assistant %s has events but no launcher: %s", state.name, [e.text for e in state.pending])
             state.pending.clear()
             return
         # A re-check runs on its own, so its call sees nothing but the post's events
-        recheck = next((e for e in state.pending if e["kind"] == "recheck"), None)
+        recheck = next((e for e in state.pending if e.kind == "recheck"), None)
         if recheck is not None:
             events = [recheck]
             state.pending.remove(recheck)
         else:
             events, state.pending = state.pending, []
         # A batch with a digest is the driver manager's to write
-        impl = state.managers["driver"] if state.chat and any(e["kind"] == "digest" for e in events) else state.impl
+        impl = state.managers["driver"] if state.chat and any(e.kind == "digest" for e in events) else state.impl
         spec = impl.plan_call(events)
         if spec is None:
             return
         model, digest = spec.model, spec.keep.get("digest")
         record = self.agent_log.get(state.uid) or {}
         n = int(record.get("calls") or 0) + 1
-        reasons = sorted({e["kind"] for e in events})
+        reasons = sorted({e.kind for e in events})
         env = {
             "NBS_ASSISTANT_CALL": str(n),
-            "NBS_RECHECK_OF": repr(recheck["post"]["t"]) if recheck is not None else "",
+            "NBS_RECHECK_OF": repr(recheck.payload["post"]["t"]) if recheck is not None else "",
         }
         driver = f"assistant-call-{n}" if state.chat else f"assistant-{state.name}-call-{n}"
         log_len = len(record.get("log") or [])
@@ -955,13 +953,13 @@ class AssistantAgent(BaseAgent):
                 env=env, events=events, log_len=log_len, info={"n": n, "role": state.name},
             )
         except Exception as exc:
-            tries = max(e.get("launch_failures", 0) for e in events) + 1
+            tries = max(e.payload.get("launch_failures", 0) for e in events) + 1
             if tries < LAUNCH_TRIES:
                 # Back to the front of the queue, for the next tick
                 LOGGER.exception("Could not start an assistant %s call (try %s of %s); its events wait",
                                  state.name, tries, LAUNCH_TRIES)
                 for event in events:
-                    event["launch_failures"] = tries
+                    event.payload["launch_failures"] = tries
                 state.pending[:0] = events
                 state.launch_failed_t = self.clock()
                 return
@@ -972,14 +970,15 @@ class AssistantAgent(BaseAgent):
         state.call = {
             "n": n, "uid": state.uid, "t": self.clock(), "model": model, "reasons": reasons,
             "log_len": log_len,
-            "requests": [e["request"] for e in events if e.get("request")],
+            "requests": [e.payload["request"] for e in events if e.payload.get("request")],
             "digest": digest and {"marks": digest["marks"], "ended": digest["ended"]},
             "spec": spec, "events": events, "impl": impl, "id": launched.id,
         }
-        run_uids = sorted({u for e in events for u in e["run_uids"]})
+        run_uids = sorted({u for e in events for u in e.run_uids})
         kept = dict(list((record.get("call_events") or {}).items())[-(CALL_EVENTS_KEPT - 1):])
         if recheck is None:
-            kept[str(n)] = [{k: e[k] for k in ("kind", "text", "run_uids") if e.get(k)} for e in events]
+            kept[str(n)] = [{k: v for k, v in (("kind", e.kind), ("text", e.text), ("run_uids", list(e.run_uids))) if v}
+                            for e in events]
         try:
             self.agent_log.set_status(
                 state.uid,
@@ -997,7 +996,7 @@ class AssistantAgent(BaseAgent):
                     "run_uids": run_uids,
                     "pid": launched.pid,
                     "log_path": launched.log_path,
-                    **({"recheck_of": recheck["post"]["t"]} if recheck is not None else {}),
+                    **({"recheck_of": recheck.payload["post"]["t"]} if recheck is not None else {}),
                 },
             )
         except Exception:

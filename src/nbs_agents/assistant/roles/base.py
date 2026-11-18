@@ -31,9 +31,6 @@ class Role:
     """
     A role of the assistant; subclasses override what differs.
 
-    Events are the assistant's event dicts (``Event.from_dict`` reads them)
-    while the harness still keeps dicts.
-
     Parameters
     ----------
     cfg : RoleConfig
@@ -82,7 +79,7 @@ class Role:
     def stop(self) -> None:
         """Stop them."""
 
-    def accept(self, event: dict[str, Any]) -> Accepted:
+    def accept(self, event: Event) -> Accepted:
         """What to do with an event routed to this role; it waits for a call by default."""
         return Accepted.QUEUE
 
@@ -96,12 +93,12 @@ class Role:
 
     # ------------------------------------------------------------ model calls
 
-    def model_for(self, events: list[dict[str, Any]]) -> str:
+    def model_for(self, events: list[Event]) -> str:
         """The alert model when an event is urgent, else the routine model."""
-        urgent = any(e["kind"] in URGENT_EVENTS for e in events)
+        urgent = any(e.kind in URGENT_EVENTS for e in events)
         return self.cfg.alert_model if urgent else self.cfg.model
 
-    def plan_call(self, events: list[dict[str, Any]]) -> Optional[CallSpec]:
+    def plan_call(self, events: list[Event]) -> Optional[CallSpec]:
         """
         One call for a batch of queued events.
 
@@ -116,9 +113,9 @@ class Role:
             None when the events are not worth a call.
         """
         return CallSpec(prompt=self.prompt(events), model=self.model_for(events), skill=self.cfg.skill,
-                        tag=",".join(sorted({e["kind"] for e in events})))
+                        tag=",".join(sorted({e.kind for e in events})))
 
-    def prompt(self, events: list[dict[str, Any]], digest: Optional[dict[str, Any]] = None) -> str:
+    def prompt(self, events: list[Event], digest: Optional[dict[str, Any]] = None) -> str:
         """
         The prompt for a call: the role's record, the triggering events, a
         snapshot, its directives, what to do for each kind of event, and
@@ -128,7 +125,7 @@ class Role:
         lines += prompting.event_lines(events)
         lines += self.ctx.snapshot(parts=self.snapshot_parts())
         lines += self.ctx.directives()
-        kinds = {e["kind"] for e in events}
+        kinds = {e.kind for e in events}
         if digest is not None:
             lines += self.digest_lines(digest)
         lines += prompting.answer_lines(kinds)
@@ -142,7 +139,7 @@ class Role:
         """Prompt lines for a digest call (the chat role's)."""
         return []
 
-    def instructions(self, events: list[dict[str, Any]]) -> list[str]:
+    def instructions(self, events: list[Event]) -> list[str]:
         """The role's own prompt lines for these events; none by default."""
         return []
 

@@ -59,20 +59,20 @@ class ManagerBase(Role):
     chat = True
     conversations = True
 
-    def accept(self, event: dict[str, Any]) -> Accepted:
+    def accept(self, event: Event) -> Accepted:
         """Driver sessions opening and closing need no call; everything else waits for one."""
-        if event["kind"] in ("driver_opened", "driver_closed"):
+        if event.kind in ("driver_opened", "driver_closed"):
             return Accepted.DROP
         return Accepted.QUEUE
 
-    def plan_call(self, events: list[dict[str, Any]]) -> Optional[CallSpec]:
+    def plan_call(self, events: list[Event]) -> Optional[CallSpec]:
         model = self.model_for(events)
-        tag = ",".join(sorted({e["kind"] for e in events}))
-        if events and events[0]["kind"] == "recheck":
+        tag = ",".join(sorted({e.kind for e in events}))
+        if events and events[0].kind == "recheck":
             # A re-check runs alone, on the model the person chose if any
-            return CallSpec(prompt=self.recheck_prompt(events[0]), model=events[0].get("model") or model,
+            return CallSpec(prompt=self.recheck_prompt(events[0]), model=events[0].payload.get("model") or model,
                             skill=self.cfg.skill, tag=tag)
-        digest = self.digest_material() if any(e["kind"] == "digest" for e in events) else None
+        digest = self.digest_material() if any(e.kind == "digest" for e in events) else None
         return CallSpec(prompt=self.prompt(events, digest), model=model, skill=self.cfg.skill, tag=tag,
                         keep={"digest": digest})
 
@@ -80,7 +80,7 @@ class ManagerBase(Role):
         """What a digest call reads; only the digest manager has any."""
         return None
 
-    def recheck_prompt(self, event: dict[str, Any]) -> str:
+    def recheck_prompt(self, event: Event) -> str:
         """
         The prompt for a blind re-check of one of the chat role's posts.
 
@@ -90,15 +90,15 @@ class ManagerBase(Role):
 
         Parameters
         ----------
-        event : dict
-            A ``recheck`` event, with the ``post`` to re-check.
+        event : Event
+            A ``recheck`` event, with the ``post`` to re-check in its payload.
 
         Returns
         -------
         str
             Prompt text.
         """
-        post = event["post"]
+        post = event.payload["post"]
         when = time.strftime("%H:%M:%S", time.localtime(post["t"]))
         record = self.ctx.record_data()
         behind = (record.get("call_events") or {}).get(str(post.get("call"))) or []
@@ -115,7 +115,7 @@ class ManagerBase(Role):
             lines.append(f"It was about runs {' '.join(post['run_uids'])}.")
         else:
             lines.append("Its events are no longer known: look at the runs and the state around that time.")
-        note = event.get("note")
+        note = event.payload.get("note")
         if note:
             lines.append(f"The operator added: {note}")
 
@@ -278,24 +278,24 @@ class DigestManager(ManagerBase):
 
     # ---------------------------------------------------------------- events
 
-    def accept(self, event: dict[str, Any]) -> Accepted:
-        kind, now = event["kind"], self.ctx.clock()
+    def accept(self, event: Event) -> Accepted:
+        kind, now, payload = event.kind, self.ctx.clock(), event.payload
         if kind == "driver_opened":
-            if event.get("first"):
+            if payload.get("first"):
                 self.last_t = now
             return Accepted.DROP
         if kind == "driver_closed":
             if not self.ctx.takes("digest"):
                 return Accepted.DROP
             self.load()
-            driver = event["driver"]
+            driver = payload["driver"]
             self.ended.append(dict(driver, ended=now))
             self.queue_digest(f"driver session {driver['agent_uid'][:8]} ended (goal: {driver.get('goal')})")
             return Accepted.DONE
-        if kind == "group_end" and event.get("driver_group"):
+        if kind == "group_end" and payload.get("driver_group"):
             self.load()
-            text = f"a driver's group finished ({event['why']}): {describe_group(event['runs'])}"
-            uids = [r["uid"] for r in event["runs"]]
+            text = f"a driver's group finished ({payload['why']}): {describe_group(payload['runs'])}"
+            uids = [r["uid"] for r in payload["runs"]]
             if now - self.last_t >= self.ctx.assistant.digest_min_s:
                 self.queue_digest(text, uids)
             else:

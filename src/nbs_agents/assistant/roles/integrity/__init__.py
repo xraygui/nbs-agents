@@ -7,6 +7,7 @@ the driver's view, so its snapshot leaves the driver sessions out.
 from typing import Any
 
 from ... import prompting
+from ...types import Event
 from ..base import SNAPSHOT_PARTS, Role
 
 
@@ -19,7 +20,7 @@ class Integrity(Role):
     def snapshot_parts(self) -> tuple[str, ...]:
         return tuple(p for p in SNAPSHOT_PARTS if p != "drivers")
 
-    def instructions(self, events: list[dict[str, Any]]) -> list[str]:
-        if not {e["kind"] for e in events} & {"alert", "flag"}:
+    def instructions(self, events: list[Event]) -> list[str]:
+        if not {e.kind for e in events} & {"alert", "flag"}:
             return []
         return [""] + prompting.template(__name__, "prompt.md")

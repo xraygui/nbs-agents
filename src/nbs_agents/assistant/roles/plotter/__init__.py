@@ -206,7 +206,7 @@ class Plotter(Role):
         config = ctx.assistant
         self.reduce = reduce or (lambda args, cwd: run_reduce(config.reduce_command, args, cwd, config.reduce_timeout_s))
         self.sleep = sleep
-        self.jobs: "queue.Queue[Optional[dict[str, Any]]]" = queue.Queue()
+        self.jobs: "queue.Queue[Optional[Event]]" = queue.Queue()
         # Each series' plotted runs (series_key), newest last, and the last run's series
         self.series: dict[tuple, list[str]] = {}
         self.last_series: Optional[tuple] = None
@@ -230,20 +230,20 @@ class Plotter(Role):
     def stop(self) -> None:
         self.jobs.put(None)
 
-    def accept(self, event: dict[str, Any]) -> Accepted:
+    def accept(self, event: Event) -> Accepted:
         """A ``run`` is plotted on the role's thread, without a call; ``keys`` events wait for one."""
-        if event["kind"] == "run":
+        if event.kind == "run":
             self.submit(event)
             return Accepted.DONE
         return Accepted.QUEUE
 
-    def instructions(self, events: list[dict[str, Any]]) -> list[str]:
+    def instructions(self, events: list[Event]) -> list[str]:
         """For a keys call: how to choose keys, and where to write each run's choice."""
-        if "keys" not in {e["kind"] for e in events}:
+        if "keys" not in {e.kind for e in events}:
             return []
         lines = [""] + prompting.template(__name__, "keys.md")
-        lines += [f"- run {e['run_uids'][0]}: write `{e['choice_file']}`" for e in events
-                  if e["kind"] == "keys" and e.get("choice_file") and e["run_uids"]]
+        lines += [f"- run {e.run_uids[0]}: write `{e.payload['choice_file']}`" for e in events
+                  if e.kind == "keys" and e.payload.get("choice_file") and e.run_uids]
         return lines
 
     def on_call_done(self, result: CallResult) -> list:
@@ -253,7 +253,7 @@ class Plotter(Role):
             self.collect_choices(keys)
         return []
 
-    def submit(self, event: dict[str, Any]) -> None:
+    def submit(self, event: Event) -> None:
         """Queue a ``run`` event (with its ``run`` facts) for the worker."""
         self.jobs.put(event)
 
@@ -265,14 +265,14 @@ class Plotter(Role):
             try:
                 self.handle(job)
             except Exception:
-                LOGGER.exception("Plotter %s failed on %s", self.name, job.get("text"))
+                LOGGER.exception("Plotter %s failed on %s", self.name, job.text)
 
-    def handle(self, event: dict[str, Any]) -> None:
+    def handle(self, event: Event) -> None:
         """Do one event (on the worker thread, or directly in tests)."""
-        if event["kind"] == "run":
-            self.plot_run(event["run"])
-        elif event["kind"] == "replot":
-            self.plot_run(event["run"], replot=event.get("setting"))
+        if event.kind == "run":
+            self.plot_run(event.payload["run"])
+        elif event.kind == "replot":
+            self.plot_run(event.payload["run"], replot=event.payload.get("setting"))
 
     # ----------------------------------------------------------- settings
 
@@ -302,7 +302,8 @@ class Plotter(Role):
             for run in reversed(list(self.runs.values())):
                 options, used = effective([setting], run)
                 if used:
-                    self.submit({"kind": "replot", "run": run, "setting": setting["id"]})
+                    self.submit(Event("replot", f"plot setting {setting['id']}", self.ctx.clock(), (run["uid"],),
+                                      payload={"run": run, "setting": setting["id"]}))
                     break
 
     def add_to_series(self, run: dict[str, Any]) -> tuple[list[str], str, tuple]:

@@ -8,6 +8,8 @@ import time
 from importlib import resources
 from typing import Any
 
+from .types import Event
+
 # The last line of every role call's prompt
 CLOSING = "Post only what the operator needs, then end your turn."
 
@@ -26,14 +28,14 @@ def intro(name: str, uid: str, chat: bool) -> list[str]:
     ]
 
 
-def event_lines(events: list[dict[str, Any]]) -> list[str]:
+def event_lines(events: list[Event]) -> list[str]:
     """One line per event: ``- [kind] HH:MM:SS text (runs: ...)``."""
     lines = []
     for event in events:
-        when = time.strftime("%H:%M:%S", time.localtime(event["t"]))
-        line = f"- [{event['kind']}] {when} {event['text']}"
-        if event["run_uids"]:
-            line += f" (runs: {' '.join(event['run_uids'])})"
+        when = time.strftime("%H:%M:%S", time.localtime(event.t))
+        line = f"- [{event.kind}] {when} {event.text}"
+        if event.run_uids:
+            line += f" (runs: {' '.join(event.run_uids)})"
         lines.append(line)
     return lines
 

@@ -16,7 +16,7 @@ from nbs_agents.assistant.roles.headless import Headless
 from nbs_agents.assistant.roles.health import Health
 from nbs_agents.assistant.roles.integrity import Integrity
 from nbs_agents.assistant.roles.plotter import Plotter
-from nbs_agents.assistant.types import CallSpec, Note, Post
+from nbs_agents.assistant.types import CallSpec, Event, Note, Post
 from nbs_agents.cli.config import AssistantConfig, read_roles
 
 from test_assistant_agent import Clock, FakeLauncher
@@ -32,7 +32,7 @@ ROLES = {
 
 
 def event(kind, text="x", run_uids=(), **extra):
-    return {"kind": kind, "text": text, "run_uids": list(run_uids), "t": 0.0, **extra}
+    return Event(kind, text, 0.0, tuple(run_uids), payload=extra)
 
 
 class Echo(Role):
@@ -41,7 +41,7 @@ class Echo(Role):
     kind = "echo"
 
     def plan_call(self, events):
-        return CallSpec(prompt="echo: " + ", ".join(e["text"] for e in events), model="haiku", skill=self.cfg.skill)
+        return CallSpec(prompt="echo: " + ", ".join(e.text for e in events), model="haiku", skill=self.cfg.skill)
 
     def on_call_done(self, result):
         return [Note(f"echoed {len(result.events)}")]
@@ -51,7 +51,7 @@ class QuietIntegrity(Integrity):
     """A plugin that replaces integrity and handles flags without a call."""
 
     def accept(self, event):
-        return Accepted.DONE if event["kind"] == "flag" else Accepted.QUEUE
+        return Accepted.DONE if event.kind == "flag" else Accepted.QUEUE
 
 
 class RoleCase(unittest.TestCase):
@@ -178,7 +178,7 @@ class BuiltinRoleTests(RoleCase):
         self.assertEqual(chat.plan_call([event("group_end")]).model, "sonnet")
         recheck = event("recheck", post={"t": 1.0, "kind": "summary", "run_uids": []}, model="claude-fable-5-1")
         self.assertEqual(chat.plan_call([recheck]).model, "claude-fable-5-1")
-        recheck.pop("model")
+        recheck.payload.pop("model")
         self.assertEqual(chat.plan_call([recheck]).model, "opus")
 
     def test_accept(self):
