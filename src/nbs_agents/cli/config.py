@@ -14,7 +14,7 @@ from typing import Any, Optional
 from nbs_agents.config import AGENT_LOG_TABLE, AgentLogConfig, AgentsConfig, plugin_defaults, read_config_file  # noqa: F401
 from nbs_agents.agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY
 from nbs_agents.paths import paths
-from nbs_agents.assistant.roles.registry import CHAT_KIND, HEADLESS_KIND, role_kinds
+from nbs_agents.assistant.roles.registry import CHAT_KIND, DIGEST_KIND, HEADLESS_KIND, SUMMARIZER_KIND, role_kinds
 from nbs_agents.runtypes import BUILTIN_RUN_TYPES
 
 ASSISTANT_TABLE = "assistant"
@@ -433,6 +433,8 @@ def read_roles(table: Optional[dict[str, Any]]) -> dict[str, RoleConfig]:
             raise ValueError(f"{where} kind must be one of {sorted(role_kinds())}, not {kind!r}")
         if kind in (CHAT_KIND, HEADLESS_KIND) and (kind == CHAT_KIND) != role.chat:
             raise ValueError(f"{where} kind {kind!r} is for the {'chat' if kind == CHAT_KIND else 'headless'} roles")
+        if "digest" in (role.triggers or []) and not role.chat:
+            raise ValueError(f"{where} digests are the chat role's (its driver manager writes them)")
         if kind in ROLE_WORKERS:
             if role.chat:
                 raise ValueError(f"{where} the chat role has no worker")
@@ -460,6 +462,49 @@ def read_roles(table: Optional[dict[str, Any]]) -> dict[str, RoleConfig]:
                 )
             owner[trigger] = role.name
     return out
+
+
+MANAGER_TABLE = "manager"
+
+
+@dataclass
+class ManagerConfig:
+    """
+    The chat role's two classes, from ``[assistant.manager]``.
+
+    Attributes
+    ----------
+    idle : str
+        Role kind while no driver session is open.
+    driver : str
+        Role kind while one is; the same kind as ``idle`` for one behaviour.
+    """
+
+    idle: str = SUMMARIZER_KIND
+    driver: str = DIGEST_KIND
+
+
+def read_manager(table: Optional[dict[str, Any]]) -> ManagerConfig:
+    """
+    Parse ``[assistant.manager]``.
+
+    Raises
+    ------
+    ValueError
+        On an unknown setting or role kind.
+    """
+    if isinstance(table, ManagerConfig):
+        return table
+    table = dict(table or {})
+    unknown = set(table) - {"idle", "driver"}
+    if unknown:
+        raise ValueError(f"Unknown [assistant.manager] settings: {sorted(unknown)}; use idle and driver")
+    config = ManagerConfig(**table)
+    for slot in ("idle", "driver"):
+        kind = getattr(config, slot)
+        if kind not in role_kinds():
+            raise ValueError(f"[assistant.manager] {slot} must be a role kind ({sorted(role_kinds())}), not {kind!r}")
+    return config
 
 
 TRIAGE_TABLE = "triage"
@@ -555,6 +600,8 @@ class AssistantConfig:
         Claude model for routine calls, and for alerts and operator questions.
     triage : TriageConfig
         Run checks, from ``[assistant.triage]`` and its run-type sections.
+    manager : ManagerConfig
+        The chat role's classes without and with a driver session, from ``[assistant.manager]``.
     group_by : list of str
         Run fields (``plan``, ``sample``) or run-type labels (``edge``) whose
         change ends a group.
@@ -613,6 +660,7 @@ class AssistantConfig:
     model: str = "sonnet"
     alert_model: str = "opus"
     triage: "TriageConfig" = field(default_factory=lambda: TriageConfig())
+    manager: ManagerConfig = field(default_factory=ManagerConfig)
     group_by: list[str] = field(default_factory=lambda: ["plan", "sample", "edge"])
     checkin_s: float = 3600.0
     poll_s: float = 5.0
@@ -697,4 +745,5 @@ class AssistantConfig:
         merged = {**defaults, **values}
         merged[ROLES_TABLE] = read_roles(merged.get(ROLES_TABLE))
         merged[TRIAGE_TABLE] = read_triage(merged.get(TRIAGE_TABLE))
+        merged[MANAGER_TABLE] = read_manager(merged.get(MANAGER_TABLE))
         return cls(**merged)

@@ -4,7 +4,7 @@ Plain data the assistant harness and its roles pass between them.
 ``RunFacts`` and ``Finding`` describe a finished run and what a check found
 in it; ``Event`` is something a role is told about; ``SessionSpec``,
 ``CallSpec`` and ``CallResult`` describe one Claude call; the actions
-(``Post``, ``Tile``, ``Emit``, ``Reply``, ``Note``, ``State``) are what a role
+(``Post``, ``Tile``, ``Emit``, ``Reply``, ``Note``, ``State``, ``Tag``) are what a role
 asks the harness to do. Nothing here does any I/O.
 """
 
@@ -154,6 +154,10 @@ class CallResult:
         The agent-log entries the call wrote.
     final_text : str or None
         Claude's final reply.
+    n : int or None, optional
+        The call's number in the role's record.
+    started : float, optional
+        When it started (epoch seconds).
     """
 
     spec: CallSpec
@@ -164,6 +168,8 @@ class CallResult:
     served_model: Optional[str]
     posts: list[dict[str, Any]]
     final_text: Optional[str]
+    n: Optional[int] = None
+    started: float = 0.0
 
 
 @dataclass
@@ -266,15 +272,35 @@ class Note:
 @dataclass
 class State:
     """
-    Replace the role's saved state.
+    Replace the role's saved state (``RoleContext.saved`` after a restart).
 
     Attributes
     ----------
     data : dict
         The new state.
+    fields : dict, optional
+        Other fields of the role's record to set beside it, such as ones a UI reads.
     """
 
     data: dict[str, Any]
+    fields: dict[str, Any] = field(default_factory=dict)
 
 
-Action = Union[Post, Tile, Emit, Reply, Note, State]
+@dataclass
+class Tag:
+    """
+    Add fields to the posts one of the role's calls wrote.
+
+    Attributes
+    ----------
+    call : int
+        The call's number.
+    fields : dict
+        Fields to set on each of its posts, such as ``{"digest": True}``.
+    """
+
+    call: int
+    fields: dict[str, Any]
+
+
+Action = Union[Post, Tile, Emit, Reply, Note, State, Tag]
