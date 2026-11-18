@@ -341,6 +341,16 @@ class ClaudeLauncherTests(unittest.TestCase):
         self.assertIsNotNone(launched.process.poll())
         self.assertFalse(launcher.terminate("u2"))
 
+    def test_log_name(self):
+        launcher = self.launcher()
+        named = launcher.launch("assistant-20261118", "g", "drv", log_name="manager:3/x")
+        named.process.wait()
+        plain = launcher.launch("assistant-plotter-20261118", "g", "drv")
+        plain.process.wait()
+        self.assertTrue(os.path.basename(named.log_path).startswith("claude-manager-3-x-"), named.log_path)
+        self.assertTrue(os.path.basename(plain.log_path).startswith("claude-assistan-"), plain.log_path)
+        self.assertEqual(os.path.dirname(named.log_path), os.path.join(self.tmp.name, "logs"))
+
     def test_missing_command_raises(self):
         launcher = ClaudeLauncher("no-such-claude-xyz", self.tmp.name, self.tmp.name)
         self.assertRaises(FileNotFoundError, launcher.launch, "u3", "g", "drv")

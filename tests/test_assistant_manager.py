@@ -39,8 +39,8 @@ class Launcher(FakeLauncher):
         super().__init__()
         self.folder = tempfile.mkdtemp()
 
-    def launch(self, agent_uid, goal, driver, extra_args=None, env=None):
-        out = super().launch(agent_uid, goal, driver, extra_args, env)
+    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None):
+        out = super().launch(agent_uid, goal, driver, extra_args, env, log_name)
         out.log_path = os.path.join(self.folder, f"call{len(self.calls)}.log")
         self.calls[-1]["log_path"] = out.log_path
         return out

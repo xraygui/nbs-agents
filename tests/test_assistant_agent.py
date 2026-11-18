@@ -70,7 +70,7 @@ class FakeLauncher:
         self.calls = []
         self.terminated = []
 
-    def launch(self, agent_uid, goal, driver, extra_args=None, env=None):
+    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None):
         self.calls.append({"uid": agent_uid, "driver": driver, "args": extra_args, "env": env})
         return SimpleNamespace(pid=1000 + len(self.calls), log_path=f"/tmp/call{len(self.calls)}.log")
 

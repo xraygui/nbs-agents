@@ -12,6 +12,7 @@ block (nbs-cli refuses to change a block another runner owns), and
 
 import logging
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -232,6 +233,7 @@ class ClaudeLauncher:
         driver: str,
         extra_args: Optional[list[str]] = None,
         env: Optional[dict[str, str]] = None,
+        log_name: Optional[str] = None,
     ) -> LaunchedAgent:
         """
         Start a headless Claude for a session.
@@ -248,6 +250,9 @@ class ClaudeLauncher:
             Arguments after ``--headless``, such as ``["--role", "assistant"]``.
         env : dict, optional
             Environment variables set last, overriding the ones above.
+        log_name : str, optional
+            Names the log file (``claude-NAME-TIME.log``); the session UID's
+            first 8 characters if omitted.
 
         Returns
         -------
@@ -272,7 +277,8 @@ class ClaudeLauncher:
             workdir.mkdir(parents=True, exist_ok=True)
             log_dir = Path(self.log_dir.format(**fill)).expanduser()
             log_dir.mkdir(parents=True, exist_ok=True)
-            log_path = log_dir / f"claude-{agent_uid[:8]}-{time.strftime('%Y%m%d-%H%M%S')}.log"
+            name = re.sub(r"[^A-Za-z0-9_.-]+", "-", log_name) if log_name else agent_uid[:8]
+            log_path = log_dir / f"claude-{name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
             env_overrides, env = env, dict(os.environ)
             env["NBS_AGENT_UID"] = agent_uid
             env["NBS_AGENT_GOAL"] = goal or ""

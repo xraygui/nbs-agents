@@ -157,7 +157,8 @@ class CallRunner:
             "NBS_CLI_ROLE": cli_role, "NBS_AGENT_UID": "", "NBS_ASSISTANT_PROMPT": spec.prompt,
             "NBS_MODEL": spec.model or "", "NBS_ASSISTANT_SKILL": spec.skill, **(env or {}),
         }
-        launched = launcher.launch(uid, None, driver, extra_args=call_args(spec), env=full_env)
+        launched = launcher.launch(uid, None, driver, extra_args=call_args(spec), env=full_env,
+                                   log_name=call_id.replace(":", "-"))
         call = Call(call_id, launcher, uid, spec, self.clock(), owner, list(events or []), log_len, dict(info or {}),
                     pid=launched.pid, log_path=launched.log_path)
         self.running[call_id] = call
