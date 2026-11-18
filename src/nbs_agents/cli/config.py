@@ -14,6 +14,7 @@ from typing import Any, Optional
 from nbs_agents.config import AGENT_LOG_TABLE, AgentLogConfig, AgentsConfig, plugin_defaults, read_config_file  # noqa: F401
 from nbs_agents.agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY
 from nbs_agents.paths import paths
+from nbs_agents.runtypes import BUILTIN_RUN_TYPES
 
 ASSISTANT_TABLE = "assistant"
 ROLES_TABLE = "roles"
@@ -443,6 +444,74 @@ def read_roles(table: Optional[dict[str, Any]]) -> dict[str, RoleConfig]:
     return out
 
 
+TRIAGE_TABLE = "triage"
+# The run checks' settings of the built-in run types, and their defaults
+TRIAGE_DEFAULTS = {t.name: dict(t.defaults) for t in BUILTIN_RUN_TYPES}
+# [assistant] settings that moved under [assistant.triage]
+MOVED_TRIAGE_KEYS = {
+    "min_jump_to_noise": "[assistant.triage.xas] min_jump_to_noise",
+    "change_fraction": "[assistant.triage.xas] change_fraction",
+    "i0_drop_fraction": "[assistant.triage.generic] norm_drop_fraction",
+    "i0_baseline_runs": "[assistant.triage.generic] history_runs",
+}
+
+
+@dataclass
+class TriageConfig:
+    """
+    Settings of the assistant's run checks, from ``[assistant.triage]``.
+
+    Attributes
+    ----------
+    disable : list of str
+        Check codes to switch off, such as ``generic.short_run``.
+    types : dict
+        ``{run type name: settings}`` from ``[assistant.triage.NAME]``. The
+        built-in types' settings are checked (``TRIAGE_DEFAULTS``); a plugin
+        run type's are passed on as they are.
+    """
+
+    disable: list[str] = field(default_factory=list)
+    types: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def read_triage(table: Optional[dict[str, Any]]) -> TriageConfig:
+    """
+    Parse ``[assistant.triage]``.
+
+    Parameters
+    ----------
+    table : dict or None
+        The table: ``disable`` and one sub-table per run type.
+
+    Returns
+    -------
+    TriageConfig
+
+    Raises
+    ------
+    ValueError
+        On a malformed ``disable`` or an unknown setting of a built-in run type.
+    """
+    if isinstance(table, TriageConfig):
+        return table
+    table = dict(table or {})
+    disable = table.pop("disable", [])
+    if not isinstance(disable, list) or not all(isinstance(c, str) for c in disable):
+        raise ValueError("[assistant.triage] disable must be a list of check codes")
+    types = {}
+    for name, values in table.items():
+        where = f"[assistant.triage.{name}]"
+        if not isinstance(values, dict):
+            raise ValueError(f"{where} must be a table")
+        if name in TRIAGE_DEFAULTS:
+            unknown = set(values) - set(TRIAGE_DEFAULTS[name])
+            if unknown:
+                raise ValueError(f"Unknown {where} settings: {sorted(unknown)}; use {sorted(TRIAGE_DEFAULTS[name])}")
+        types[name] = dict(values)
+    return TriageConfig(disable=list(disable), types=types)
+
+
 @dataclass
 class AssistantConfig:
     """
@@ -466,17 +535,11 @@ class AssistantConfig:
         Folder for each call's stdout/stderr.
     model, alert_model : str
         Claude model for routine calls, and for alerts and operator questions.
-    min_jump_to_noise : float
-        Flag an XAS run whose edge jump to noise ratio is below this.
-    i0_drop_fraction : float
-        Flag a run whose mean i0 is below this fraction of the recent baseline.
-    i0_baseline_runs : int
-        Number of recent runs whose median i0 is the baseline.
-    change_fraction : float
-        Flag a run whose edge jump differs by more than this fraction from the
-        last run on the same sample and edge.
+    triage : TriageConfig
+        Run checks, from ``[assistant.triage]`` and its run-type sections.
     group_by : list of str
-        Run fields (``plan``, ``sample``, ``edge``) whose change ends a group.
+        Run fields (``plan``, ``sample``) or run-type labels (``edge``) whose
+        change ends a group.
     checkin_s : float
         Seconds without any assistant post or operator message before an
         hourly check-in, if anything ran since.
@@ -531,10 +594,7 @@ class AssistantConfig:
     log_dir: str = field(default_factory=lambda: str(paths().logs))
     model: str = "sonnet"
     alert_model: str = "opus"
-    min_jump_to_noise: float = 10.0
-    i0_drop_fraction: float = 0.5
-    i0_baseline_runs: int = 5
-    change_fraction: float = 0.5
+    triage: "TriageConfig" = field(default_factory=lambda: TriageConfig())
     group_by: list[str] = field(default_factory=lambda: ["plan", "sample", "edge"])
     checkin_s: float = 3600.0
     poll_s: float = 5.0
@@ -607,6 +667,10 @@ class AssistantConfig:
             ``nbs_agents.config_defaults``) where the table is silent.
         """
         values = dict(read_config_file(path).get(ASSISTANT_TABLE) or {})
+        moved = sorted(set(values) & set(MOVED_TRIAGE_KEYS))
+        if moved:
+            raise ValueError("Moved [assistant] settings: " + "; ".join(
+                f"{key} is now {MOVED_TRIAGE_KEYS[key]}" for key in moved))
         known = {f.name for f in fields(cls)}
         unknown = set(values) - known
         if unknown:
@@ -614,4 +678,5 @@ class AssistantConfig:
         defaults = {k: v for k, v in plugin_defaults(ASSISTANT_TABLE).items() if k in known}
         merged = {**defaults, **values}
         merged[ROLES_TABLE] = read_roles(merged.get(ROLES_TABLE))
+        merged[TRIAGE_TABLE] = read_triage(merged.get(TRIAGE_TABLE))
         return cls(**merged)

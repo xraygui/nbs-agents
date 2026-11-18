@@ -76,7 +76,7 @@ class ManagerCase(unittest.TestCase):
         self.clock = Clock(time.time())
         self.log = AgentLog(FakeRedis(), prefix="bl-")
         self.beamline = MagicMock()
-        self.beamline.info.xas_plans.return_value = {}
+        self.beamline.info.plan_info.return_value = {}
         self.beamline.info.metadata.return_value = {"proposal": {"proposal_id": "P1"}}
         self.beamline.beam.return_value = {"expected": True}
         self.beamline.state.return_value = {}

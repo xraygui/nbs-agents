@@ -39,7 +39,6 @@ import functools
 import json
 import logging
 import os
-import statistics
 import threading
 import time
 import uuid
@@ -58,7 +57,8 @@ from ..cli.config import ASSISTANT_ROLE, ASSISTANT_ROLE_PREFIX, AssistantConfig,
 from ..cli.core import compact_item
 from ..directives import DirectiveStore, directives_text, expired, log_directive
 from ..threads import ThreadStore, seed_text, unseen
-from ..reduce.metrics import SummaryContext, summarize
+from ..runtypes import RunContext, RunFacts, RunHistory, check_run, reduce_run
+from ..runtypes.base import run_line  # noqa: F401  (re-exported: run lines live with the run types)
 from nbs_agents.constants import AGENT_UID_KEY, CLOSE_AGENT_PLAN, OPEN_AGENT_PLAN
 from .launcher import ClaudeLauncher, LaunchedAgent
 from .timing import served_model_file
@@ -81,12 +81,6 @@ DIGEST_REFS = ("plan", "scan_id", "exit_status", "run_uid", "item_uid")
 CALL_EVENTS_KEPT = 30
 HEARTBEAT_S = 30.0
 STATUS_REFRESH_S = 600.0
-
-
-def _fmt(value: Any) -> str:
-    if isinstance(value, float):
-        return f"{value:.3g}"
-    return str(value)
 
 
 def run_facts(run: ZMQRun, summary: dict[str, Any], norm: str = "") -> dict[str, Any]:
@@ -132,63 +126,30 @@ def run_facts(run: ZMQRun, summary: dict[str, Any], norm: str = "") -> dict[str,
     }
 
 
-def run_line(facts: dict[str, Any]) -> str:
-    """
-    One deterministic line describing a run.
-
-    Parameters
-    ----------
-    facts : dict
-        Output of ``run_facts``.
-
-    Returns
-    -------
-    str
-        For example ``"scan 41 c_xas success on s1, C edge, 120 pts, jump 0.85, J/N 46, i0 1.2e+05"``.
-    """
-    text = f"scan {facts.get('scan_id')} {facts.get('plan')} {facts.get('status')}"
-    if facts.get("sample"):
-        text += f" on {facts['sample']}"
-    parts = []
-    if facts.get("edge"):
-        parts.append(f"{facts['edge']} edge")
-    if facts.get("points") is not None:
-        parts.append(f"{facts['points']} pts")
-    if facts.get("edge_jump") is not None:
-        parts.append(f"jump {_fmt(facts['edge_jump'])}")
-    if facts.get("jump_to_noise") is not None:
-        parts.append(f"J/N {_fmt(facts['jump_to_noise'])}")
-    if facts.get("i0") is not None:
-        parts.append(f"i0 {_fmt(facts['i0'])}")
-    if facts.get("non_finite"):
-        parts.append("non-finite " + ", ".join(f"{k}={v}" for k, v in facts["non_finite"].items()))
-    if parts:
-        text += ", " + ", ".join(parts)
-    return text
-
-
 # Entries of today's record that each call's prompt shows
 SNAPSHOT_LOG_ENTRIES = 20
 
 
 class Triage:
     """
-    Decide which runs and groups are worth a Claude call.
-
-    Pure bookkeeping on run facts, so it can be tested without a beamline.
+    Decide which runs and groups are worth a Claude call: an adapter that
+    runs the run-type checks (``nbs_agents.runtypes.check_run``) on the
+    assistant's ``run_facts`` dicts and keeps the groups.
 
     Parameters
     ----------
     config : AssistantConfig
-        Thresholds and grouping.
+        Checks (``triage``) and grouping (``group_by``).
+    ctx : RunContext, optional
+        Detector keys and plan tables; one without any by default.
     """
 
-    def __init__(self, config: AssistantConfig) -> None:
+    def __init__(self, config: AssistantConfig, ctx: Optional[RunContext] = None) -> None:
         self.config = config
+        self.ctx = ctx or RunContext()
+        self.ctx.config = config.triage.types
+        self.history = RunHistory()
         self.group: list[dict[str, Any]] = []
-        self._i0_history: list[float] = []
-        self._last_jump: dict[tuple, float] = {}
-        self._beam_alerted = False
         # agent_uids of the open driver sessions (the assistant keeps it current)
         self.drivers: set[str] = set()
 
@@ -198,7 +159,35 @@ class Triage:
         return bool(self.drivers)
 
     def group_key(self, facts: dict[str, Any]) -> tuple:
-        return tuple(facts.get(name) for name in self.config.group_by)
+        """``group_by`` names, each a field of the run, else one of its labels."""
+        labels = facts.get("labels") or {}
+        return tuple(facts[name] if name in facts else labels.get(name) for name in self.config.group_by)
+
+    def run_facts(self, facts: dict[str, Any], beam_expected: Optional[bool] = None) -> RunFacts:
+        """
+        ``RunFacts`` for a ``run_facts`` dict. One without ``metrics`` (from
+        before run types) gets them from its ``edge_jump``, ``jump_to_noise``,
+        ``i0`` and ``non_finite``.
+        """
+        metrics = dict(facts.get("metrics") or {})
+        if not metrics:
+            detectors: dict[str, dict] = {k: {"non_finite": n} for k, n in (facts.get("non_finite") or {}).items()}
+            if facts.get("i0") is not None:
+                detectors.setdefault(self.ctx.norm, {})["mean"] = facts["i0"]
+            metrics["stats"] = {"points": facts.get("points"), "detectors": detectors}
+            metrics["xas_edge"] = {"edge_jump": facts.get("edge_jump"), "jump_to_noise": facts.get("jump_to_noise")}
+        metrics["run"] = {**(metrics.get("run") or {}), "beam_expected": beam_expected}
+        run_type = facts.get("run_type") or ("xas" if facts.get("kind") == "xas" else "generic")
+        labels = facts.get("labels")
+        if labels is None:
+            labels = {"edge": facts["edge"]} if facts.get("edge") else {}
+        return RunFacts(
+            uid=facts["uid"], scan_id=facts.get("scan_id"), plan=facts.get("plan"), status=facts.get("status"),
+            reason=facts.get("reason"), t=facts.get("t") or 0.0, agent_uid=facts.get("agent_uid"),
+            driver_run=bool(facts.get("driver_run")), sample=facts.get("sample"), run_type=run_type,
+            labels=dict(labels), metrics=metrics, data_keys=tuple(facts.get("data_keys") or ()),
+            points=facts.get("points") or 0,
+        )
 
     def observe(self, facts: dict[str, Any], beam_expected: Optional[bool] = None) -> dict[str, Any]:
         """
@@ -219,45 +208,11 @@ class Triage:
             and ``driver_run``: whether an open driver session queued the run
             (also set in ``facts``).
         """
-        cfg = self.config
-        alerts, flags = [], []
-        status = facts.get("status")
-        if status != "success":
-            reason = f": {facts['reason']}" if facts.get("reason") else ""
-            alerts.append(f"run {status}{reason}")
-        if facts.get("non_finite"):
-            alerts.append("non-finite points in " + ", ".join(sorted(facts["non_finite"])))
-        if beam_expected is False:
-            if not self._beam_alerted:
-                alerts.append("beam not expected at the endstation (beam map)")
-            self._beam_alerted = True
-        elif beam_expected is True:
-            self._beam_alerted = False
-
-        jtn = facts.get("jump_to_noise")
-        if facts.get("kind") == "xas" and jtn is not None and jtn < cfg.min_jump_to_noise:
-            flags.append(f"low jump to noise {_fmt(jtn)} < {_fmt(cfg.min_jump_to_noise)}")
-
-        i0 = facts.get("i0")
-        if i0 is not None and status == "success":
-            if len(self._i0_history) >= 2:
-                baseline = statistics.median(self._i0_history)
-                if baseline > 0 and i0 < cfg.i0_drop_fraction * baseline:
-                    flags.append(f"i0 {_fmt(i0)} well below recent baseline {_fmt(baseline)}")
-            self._i0_history = (self._i0_history + [float(i0)])[-max(1, cfg.i0_baseline_runs):]
-
-        jump = facts.get("edge_jump")
-        if jump is not None and facts.get("sample") and facts.get("edge") and status == "success":
-            key = (facts.get("plan"), facts["sample"], facts["edge"])
-            previous = self._last_jump.get(key)
-            if previous:
-                change = abs(jump - previous) / abs(previous)
-                if change > cfg.change_fraction:
-                    flags.append(
-                        f"edge jump {_fmt(jump)} changed {change:.0%} from the last run on "
-                        f"{facts['sample']} ({_fmt(previous)})"
-                    )
-            self._last_jump[key] = float(jump)
+        record = self.run_facts(facts, beam_expected)
+        findings = check_run(record, self.history, self.ctx, self.config.triage.disable)
+        self.history.add(record)
+        alerts = [f.text for f in findings if f.severity == "alert"]
+        flags = [f.text for f in findings if f.severity == "flag"]
 
         driver_run = bool(facts.get("agent_uid")) and facts.get("agent_uid") in self.drivers
         facts["driver_run"] = driver_run
@@ -410,7 +365,9 @@ class AssistantAgent(BaseAgent):
         self.norm = norm
         self.reference = reference
         self.clock = clock
-        self.triage = Triage(config)
+        self.run_context = RunContext(signal, norm, reference=reference,
+                                      info=getattr(beamline, "info", None), ttl=STATUS_REFRESH_S, clock=clock)
+        self.triage = Triage(config, self.run_context)
         launchers = dict(launchers or {})
         self.roles: dict[str, RoleState] = {}
         for role in config.resolved_roles().values():
@@ -428,8 +385,6 @@ class AssistantAgent(BaseAgent):
         self._started_t = clock()
         self._last_run_t: Optional[float] = None
         self._manager_state: Optional[str] = None
-        self._xas_plans: Optional[dict] = None
-        self._xas_plans_t = 0.0
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         # Digests: per driver session, the newest record entry the last digest
@@ -809,17 +764,6 @@ class AssistantAgent(BaseAgent):
 
     # ------------------------------------------------------------------ runs
 
-    def _summary_context(self) -> SummaryContext:
-        now = self.clock()
-        if self._xas_plans is None or now - self._xas_plans_t > STATUS_REFRESH_S:
-            try:
-                self._xas_plans = self.beamline.info.xas_plans()
-            except Exception:
-                LOGGER.exception("Could not read the XAS plans")
-                self._xas_plans = self._xas_plans or {}
-            self._xas_plans_t = now
-        return SummaryContext(self.signal, self.norm, self._xas_plans, reference=self.reference)
-
     def _beam_expected(self) -> Optional[bool]:
         try:
             beam = self.beamline.beam()
@@ -844,10 +788,13 @@ class AssistantAgent(BaseAgent):
             return
         data = {key: run.data(key) for key in run.keys}
         try:
-            summary = summarize(run.start, data, self._summary_context())
+            reduced = reduce_run(run.start, data, self.run_context)
+            summary = reduced.summary
         except Exception as exc:
-            summary = {"error": f"{type(exc).__name__}: {exc}"}
+            reduced, summary = None, {"error": f"{type(exc).__name__}: {exc}"}
         facts = run_facts(run, summary, self.norm)
+        if reduced is not None:
+            facts.update(run_type=reduced.run_type.name, labels=reduced.labels, metrics=reduced.metrics)
         facts["data_keys"] = sorted(run.keys)
         facts["series"] = series_key(run.start)
         if facts.get("points") is None:

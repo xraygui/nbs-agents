@@ -1,8 +1,13 @@
 """Run-type checks: pure functions of a run, the runs before it and the settings."""
 
+import os
 import unittest
 
-from nbs_agents.runtypes import RunContext, RunFacts, RunHistory, check_run, get_run_type
+from nbs_agents.assistant.agent import Triage, run_facts
+from nbs_agents.cli.config import AssistantConfig, TriageConfig
+from nbs_agents.runtypes import RunContext, RunFacts, RunHistory, check_run, get_run_type, reduce_run
+from test_assistant_agent import xas_run
+from test_assistant_roles import write_config
 
 
 def facts(uid="r1", scan_id=1, plan="c_xas", sample="s1", status="success", reason=None, run_type="xas",
@@ -103,6 +108,73 @@ class XasCheckTests(unittest.TestCase):
         run = facts(scan_id=41, jump=0.85, jtn=46.0, i0=1.2e5, points=120)
         self.assertEqual(get_run_type("xas").describe(run, "i0"),
                          "scan 41 c_xas success on s1, C edge, 120 pts, jump 0.85, J/N 46, i0 1.2e+05")
+
+
+class TriageAdapterTests(unittest.TestCase):
+    def runs(self):
+        # Steady, a jump change, a weak run, an i0 drop, an aborted run, another sample
+        specs = [dict(), dict(), dict(jump=5.0), dict(noise=0.5), dict(i0=20.0), dict(status="abort"),
+                 dict(sample="s2"), dict(sample="s2", jump=0.5)]
+        ctx = RunContext("sc", "i0")
+        out = []
+        for i, spec in enumerate(specs):
+            run = xas_run(f"r{i}", i + 1, **spec)
+            reduced = reduce_run(run.start, {k: run.data(k) for k in run.keys}, ctx)
+            facts = run_facts(run, reduced.summary, "i0")
+            facts.update(run_type=reduced.run_type.name, labels=reduced.labels, metrics=reduced.metrics)
+            out.append(facts)
+        return out
+
+    def test_run_type_metrics_give_the_same_findings_as_the_old_facts(self):
+        legacy_keys = ("uid", "scan_id", "plan", "sample", "edge", "status", "reason", "agent_uid", "kind",
+                       "points", "edge_jump", "jump_to_noise", "i0", "non_finite", "t")
+        new, old = Triage(AssistantConfig(), RunContext("sc", "i0")), Triage(AssistantConfig(), RunContext("sc", "i0"))
+        results = []
+        for facts in self.runs():
+            a = new.observe(dict(facts))
+            b = old.observe({k: facts[k] for k in legacy_keys})
+            self.assertEqual((a["alerts"], a["flags"]), (b["alerts"], b["flags"]))
+            self.assertEqual([r["uid"] for r in a["ended_group"]], [r["uid"] for r in b["ended_group"]])
+            results.append(a)
+        self.assertTrue(any(r["flags"] for r in results))
+        self.assertTrue(any(r["alerts"] for r in results))
+        self.assertEqual([r["uid"] for r in results[6]["ended_group"]], [f"r{i}" for i in range(6)])
+
+    def test_disable_and_settings(self):
+        config = AssistantConfig(triage=TriageConfig(disable=["xas.jump_change"],
+                                                     types={"xas": {"min_jump_to_noise": 1000.0}}))
+        triage = Triage(config, RunContext("sc", "i0"))
+        flags = [f for facts in self.runs()[:3] for f in triage.observe(facts)["flags"]]
+        self.assertTrue(all(f.startswith("low jump to noise") for f in flags), flags)
+        self.assertEqual(len(flags), 3)
+
+
+class TriageConfigTests(unittest.TestCase):
+    def load(self, text):
+        path = write_config(text)
+        self.addCleanup(os.unlink, path)
+        return AssistantConfig.load(path)
+
+    def test_sections(self):
+        cfg = self.load('[assistant]\nworkdir = "/w"\n[assistant.triage]\ndisable = ["generic.short_run"]\n'
+                        '[assistant.triage.xas]\nmin_jump_to_noise = 5.0\n[assistant.triage.xps]\nwidth = 2\n')
+        self.assertEqual(cfg.triage.disable, ["generic.short_run"])
+        self.assertEqual(cfg.triage.types, {"xas": {"min_jump_to_noise": 5.0}, "xps": {"width": 2}})
+
+    def test_old_keys_name_their_new_place(self):
+        with self.assertRaisesRegex(ValueError, r"i0_drop_fraction is now \[assistant.triage.generic\] norm_drop_fraction"):
+            self.load('[assistant]\nworkdir = "/w"\ni0_drop_fraction = 0.3\n')
+        with self.assertRaisesRegex(ValueError, r"min_jump_to_noise is now \[assistant.triage.xas\]"):
+            self.load('[assistant]\nworkdir = "/w"\nmin_jump_to_noise = 3\n')
+
+    def test_unknown_builtin_setting(self):
+        with self.assertRaisesRegex(ValueError, "Unknown \\[assistant.triage.generic\\] settings"):
+            self.load('[assistant]\nworkdir = "/w"\n[assistant.triage.generic]\nnorm_drop = 0.3\n')
+
+    def test_group_by_resolves_labels(self):
+        triage = Triage(AssistantConfig(group_by=["plan", "edge"]))
+        self.assertEqual(triage.group_key({"plan": "p", "labels": {"edge": "O"}}), ("p", "O"))
+        self.assertEqual(triage.group_key({"plan": "p", "edge": "C"}), ("p", "C"))
 
 
 if __name__ == "__main__":
