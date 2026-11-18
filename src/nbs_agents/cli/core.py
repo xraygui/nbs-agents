@@ -2576,13 +2576,15 @@ class Beamline:
             The ``directive`` and a ``note`` on what happens next.
         """
         self._refuse_unless_chat_role("directive propose")
-        worker = self._named_role(role).worker
-        if worker == "plotter":
+        from ..assistant.roles import role_class
+
+        kind = self._named_role(role).role_kind
+        if not role_class(kind).takes_directives:
             raise CliError(
                 f"the {role} role takes no free-text directives: it plots every run with fixed rules (a failed or"
                 " aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots, propose a"
                 " plot setting (nbs-cli plot-setting propose); for a one-off plot, use nbs-reduce plot yourself")
-        reach = WORKER_DIRECTIVE_REACH.get(worker)
+        reach = WORKER_DIRECTIVE_REACH.get(kind)
         return self._propose_directive(role, text, expires, note=reach)
 
     def plot_setting_propose(self, scope: str, options: dict[str, Any], why: str = "", expires: str = "beamtime",

@@ -187,7 +187,7 @@ class RolesGoldenTests(GoldenCase):
 
     def test_roles(self):
         self.make(ROLES)
-        plotter = self.agent.plotters["plotter"]
+        plotter = self.agent.roles["plotter"].impl
         plotter.submit = plotter.handle
         plotter.attachments = AttachmentStore(tempfile.mkdtemp())
         self.normalize.folders.append(str(plotter.attachments.root))
@@ -206,7 +206,7 @@ class RolesGoldenTests(GoldenCase):
         self.agent.on_run_stop(xas_run("r4", 4, status="abort"))
         self.finish_all()
         # Health: the beam goes away, then comes back
-        health = self.agent.health["health"]
+        health = self.agent.roles["health"].impl
         health.check()
         self.beamline.beam.return_value = {"expected": False, "endstation": "es1", "reason": "shutter closed"}
         self.beamline.status_pvs.return_value = {"shutter": {"value": "Closed"}, "ring_current": {"value": 400.2}}
@@ -251,7 +251,7 @@ class PlotSettingsGoldenTests(GoldenCase):
         from nbs_agents.directives import DirectiveStore, decide_directive, parse_expiry
 
         self.make(ROLES)
-        plotter = self.agent.plotters["plotter"]
+        plotter = self.agent.roles["plotter"].impl
         plotter.submit = plotter.handle
         plotter.attachments = AttachmentStore(tempfile.mkdtemp())
         self.normalize.folders.append(str(plotter.attachments.root))

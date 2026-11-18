@@ -85,7 +85,7 @@ class WorkerTestCase(unittest.TestCase):
         self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0",
                                     clock=self.clock, launchers=self.launchers)
         self.agent.open_log()
-        self.plotter = self.agent.plotters["plotter"]
+        self.plotter = self.agent.roles["plotter"].impl
         self.plotter.submit = self.plotter.handle  # no thread: plot at once
         self.plotter.attachments = AttachmentStore(tempfile.mkdtemp())
         self.reduce = FakeReduce()
@@ -387,7 +387,7 @@ class PlotterTests(WorkerTestCase):
 class HealthTests(WorkerTestCase):
     def setUp(self):
         super().setUp()
-        self.health = self.agent.health["health"]
+        self.health = self.agent.roles["health"].impl
 
     def test_tile_follows_the_beam_map_and_status_states(self):
         out = self.health.check()

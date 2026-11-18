@@ -25,10 +25,12 @@ follow-up resumes and that closes with a summary in ``notebook/threads.md``.
 Directives a person confirmed (``nbs_agents.directives``) go into their
 role's prompt until they expire.
 
-A headless role may have a ``worker`` (``nbs_agents.assistant.workers``):
-the plotter reduces and plots each run without a model call, the health
-watcher keeps its tile from the beam map and status PVs, and the integrity
-role gets a differential-diagnosis prompt without the driver's view.
+Each role is played by a class (``nbs_agents.assistant.roles``, chosen by
+its ``kind``) that decides what to do with its events, writes its prompts and
+returns actions, which the assistant carries out (``actions``): the plotter
+reduces and plots each run without a model call, the health role keeps its
+tile from the beam map and status PVs, and the integrity role gets a
+differential-diagnosis prompt without the driver's view.
 
 The assistant never queues, removes, aborts or starts anything and never
 messages driver agents. It is not opened with ``open_agent`` and never sits in
@@ -62,7 +64,12 @@ from ..runtypes.base import run_line  # noqa: F401  (re-exported: run lines live
 from nbs_agents.constants import AGENT_UID_KEY, CLOSE_AGENT_PLAN, OPEN_AGENT_PLAN
 from .launcher import ClaudeLauncher, LaunchedAgent
 from .timing import served_model_file
-from .workers import Health, Plotter, series_key
+from . import actions, prompting
+from .roles import role_class
+from .roles.base import URGENT_EVENTS, Accepted
+from .roles.context import SNAPSHOT_LOG_ENTRIES, RoleContext
+from .roles.plotter import series_key
+from .types import CallResult, Event, Reply
 # Re-exported: callers outside this package (sst-assistant) import these from here.
 from .workdir import SKILL_DIR, final_result, last_reply, prepare_workdir, read_notebook, set_settings_role  # noqa: F401
 from nbs_agents.agents.base import BaseAgent
@@ -72,7 +79,6 @@ LOGGER = logging.getLogger(__name__)
 
 SENTINEL_PLANS = (OPEN_AGENT_PLAN, CLOSE_AGENT_PLAN)
 # Events that need the stronger model
-URGENT_EVENTS = ("alert", "question", "recheck", "request", "reply")
 # Sections of notebook/threads.md kept (the newest)
 THREAD_SUMMARIES_KEPT = 40
 # Run fields shown on a driver record entry in a digest
@@ -124,10 +130,6 @@ def run_facts(run: ZMQRun, summary: dict[str, Any], norm: str = "") -> dict[str,
         "non_finite": non_finite,
         "t": stop.get("time") or time.time(),
     }
-
-
-# Entries of today's record that each call's prompt shows
-SNAPSHOT_LOG_ENTRIES = 20
 
 
 class Triage:
@@ -276,6 +278,8 @@ class RoleState:
         self.uid = uid
         self.pending: list[dict[str, Any]] = []
         self.call: Optional[dict[str, Any]] = None
+        # The role's class (``nbs_agents.assistant.roles``), set by the assistant
+        self.impl: Any = None
         self.last_heartbeat = 0.0
         self.last_checkin_t = 0.0
 
@@ -401,9 +405,9 @@ class AssistantAgent(BaseAgent):
         self.directives = DirectiveStore.for_agent_log(agent_log)
         self._proposal: Any = None
         self._proposal_t = 0.0
-        # Workers of headless roles, by role name
-        self.plotters = {s.name: Plotter(self, s) for s in self.roles.values() if s.role.worker == "plotter"}
-        self.health = {s.name: Health(self, s) for s in self.roles.values() if s.role.worker == "health"}
+        # Each role's class, which decides what to do with its events and writes its prompts
+        for state in self.roles.values():
+            state.impl = role_class(state.role.role_kind)(state.role, RoleContext(self, state))
 
     @property
     def launcher(self) -> Optional[ClaudeLauncher]:
@@ -709,14 +713,14 @@ class AssistantAgent(BaseAgent):
             LOGGER.exception("Could not reset the threads' running calls")
         self._thread = threading.Thread(target=self._loop, name="assistant", daemon=True)
         self._thread.start()
-        for worker in list(self.plotters.values()) + list(self.health.values()):
-            worker.start()
+        for state in self.roles.values():
+            state.impl.start()
 
     def stop(self, reason: str) -> None:
         """Stop the timer thread and any running call."""
         self._stop_event.set()
-        for worker in list(self.plotters.values()) + list(self.health.values()):
-            worker.stop()
+        for state in self.roles.values():
+            state.impl.stop()
         for thread_id in list(self.thread_calls):
             if self.chat.launcher is not None:
                 self.chat.launcher.terminate(thread_id)
@@ -845,22 +849,20 @@ class AssistantAgent(BaseAgent):
                 return
             role = self.roles[name]
         event = {"kind": kind, "text": text, "run_uids": run_uids or [], "t": self.clock(), **extra}
-        plotter = self.plotters.get(role.name)
-        if plotter is not None and kind == "run":
-            plotter.submit(event)
+        if role.impl.accept(event) is not Accepted.QUEUE:
             return
         event.pop("run", None)
         event.pop("runs", None)
         role.pending.append(event)
 
-    def worker_events(self, events: list[tuple], role: Optional[RoleState] = None, **extra: Any) -> None:
+    def role_emit(self, state: RoleState, items: list[Any]) -> None:
         """
-        Queue events from a worker thread: ``(kind, text, run_uids)`` each,
-        for ``role`` or the role that takes the kind, and start the calls.
+        From a role's own thread (``RoleContext.emit``): queue its events and
+        carry out its actions, in order, then start the calls.
         """
         with self._lock:
-            for kind, text, run_uids in events:
-                self._add_event(kind, text, run_uids, role=role, **extra)
+            for item in items:
+                actions.execute(self, state, item)
             self._dispatch()
 
     # ------------------------------------------------------------------ timer
@@ -869,8 +871,8 @@ class AssistantAgent(BaseAgent):
         """
         Periodic work: day rollover, heartbeat, operator questions, role
         requests, the end of a group when the queue goes idle, digests, the
-        hourly check-in, directive expiry, re-plots for new plot settings, thread calls
-        and call timeouts.
+        hourly check-in, directive expiry, the roles' timers (the plotter's re-plots for new
+        plot settings), thread calls and call timeouts.
         """
         with self._lock:
             self._roll_day()
@@ -880,9 +882,10 @@ class AssistantAgent(BaseAgent):
             self._check_digest()
             self._check_quiet_hour()
             self._check_directives()
-            for plotter in self.plotters.values():
-                plotter.check_settings()
             self._check_timeout()
+            for state in self.roles.values():
+                for item in state.impl.on_tick(self.clock()):
+                    actions.execute(self, state, item)
             self._dispatch()
             self._check_threads()
             self._beat()
@@ -1037,8 +1040,8 @@ class AssistantAgent(BaseAgent):
         ``directives.md`` in its working folder (outside the notebook, which
         the role may edit).
         """
-        if role.role.worker == "plotter":
-            return []  # the plotter follows fixed rules, not directives
+        if not role.impl.takes_directives:
+            return []  # e.g. the plotter: it follows fixed rules and plot settings, not directives
         try:
             active = self.directives.active(role.name)
         except Exception:
@@ -1059,94 +1062,28 @@ class AssistantAgent(BaseAgent):
 
     def snapshot(self, hide=None, role: Optional[RoleState] = None) -> list[str]:
         """
-        Prompt lines with what each call used to fetch first: the beamline
-        state (with the beam map and status PVs), whether a driver is
-        running, the newest entries of the role's record for today, and its
-        notebook. Each part is cut at ``snapshot_chars``; a part that cannot
-        be read says why.
-
-        Parameters
-        ----------
-        hide : callable, optional
-            Called with each record entry; true for entries to leave out,
-            such as the post a re-check must not see.
-        role : RoleState, optional
-            The role the call is for; the chat role if omitted.
-
-        Returns
-        -------
-        list of str
-            Prompt lines; empty when ``snapshot_chars`` is 0.
+        Prompt lines with what each call used to fetch first, for ``role``
+        (the chat role if omitted): ``RoleContext.snapshot`` with the parts
+        the role shows.
         """
         role = role or self.chat
-        limit = self.config.snapshot_chars
-        if limit <= 0:
-            return []
-
-        def part(title: str, read) -> list[str]:
-            try:
-                value = read()
-                text = value if isinstance(value, str) else json.dumps(value, default=str, separators=(",", ":"))
-            except Exception as exc:
-                text = f"(unavailable: {type(exc).__name__}: {exc})"
-            if len(text) > limit:
-                text = text[:limit] + " …(cut; fetch it for the rest)"
-            return ["", f"## {title}", text]
-
-        def state():
-            # Nothing from Tiled, which can be slow: the record already has a line per run
-            out = self.beamline.state(full=False, agent_uid=None, n_runs=0)
-            out["beam"] = out.get("beam") or self.beamline.beam()
-            return out
-
-        def record():
-            entries = (self.agent_log.get(role.uid) or {}).get("log", [])
-            if hide is not None:
-                entries = [e for e in entries if not hide(e)]
-            return entries[-SNAPSHOT_LOG_ENTRIES:]
-
-        def notebook():
-            return read_notebook(role.role.workdir) or "(empty)"
-
-        when = time.strftime("%H:%M:%S", time.localtime(self.clock()))
-        lines = [
-            "",
-            f"Snapshot taken at {when}, when this call started. Use it instead of running",
-            "`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what",
-            "is missing here, cut short, or may have changed since.",
-        ]
-        lines += part("Beamline state (nbs-cli state)", state)
-        if role.role.worker != "integrity":
-            # The integrity role forms its view without the driver's
-            lines += part("Driver sessions", self.driver_state)
-        lines += part(f"Today's record, last {SNAPSHOT_LOG_ENTRIES} entries (nbs-cli log)", record)
-        lines += part("Your notebook", notebook)
-        return lines
+        return role.impl.ctx.snapshot(parts=role.impl.snapshot_parts(), hide=hide)
 
     def _intro(self, role: RoleState) -> list[str]:
-        if role.chat:
-            who = f"You are the read-only beamline assistant;\ntoday's record is {role.uid}."
-        else:
-            who = (f"You are the read-only beamline assistant's {role.name} role;\n"
-                   f"your record for today is {role.uid}.")
-        return [
-            f"Follow the beamline assistant instructions in your system prompt. {who} You observe and advise only: never try to control",
-            "the beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access",
-            "from python or anything else; python is for analysing data only).",
-        ]
+        return prompting.intro(role.name, role.uid, role.chat)
 
     def build_prompt(self, events: list[dict[str, Any]], role: Optional[RoleState] = None,
                      digest: Optional[dict[str, Any]] = None) -> str:
         """
-        The prompt for one call: the role's record, the triggering events and
-        a snapshot of the beamline, the record's recent entries and the notebook.
+        The prompt for one call of ``role`` (the chat role if omitted), as its
+        class writes it.
 
         Parameters
         ----------
         events : list of dict
             Pending events, oldest first.
         role : RoleState, optional
-            The role making the call; the chat role if omitted.
+            The role making the call.
         digest : dict, optional
             ``digest_material`` for a call with ``digest`` events; read here if omitted.
 
@@ -1158,79 +1095,9 @@ class AssistantAgent(BaseAgent):
         role = role or self.chat
         if events and events[0]["kind"] == "recheck":
             return self.recheck_prompt(events[0])
-        lines = self._intro(role) + ["These events triggered this call:"]
-        for event in events:
-            when = time.strftime("%H:%M:%S", time.localtime(event["t"]))
-            line = f"- [{event['kind']}] {when} {event['text']}"
-            if event["run_uids"]:
-                line += f" (runs: {' '.join(event['run_uids'])})"
-            lines.append(line)
-        lines += self.snapshot(role=role)
-        lines += self.directive_lines(role)
-        kinds = {e["kind"] for e in events}
-        if "digest" in kinds:
-            lines += (digest or self.digest_material(role))["lines"]
-            lines += [
-                "",
-                "This call writes the digest. Read the driver records above in full (Read the digest/ file where"
-                " one is cut) and post one `summary` for a person who was away: what the driver did and found"
-                " since the last digest, what it is doing now and has queued, and anything they need to decide."
-                " Do not retell it step by step, and do not judge its science again unless you see a problem"
-                " it missed; then say so plainly.",
-            ]
-        if "question" in kinds:
-            lines.append("Answer each operator question with `nbs-cli post --kind answer --file notebook/post.md`.")
-        if "reply" in kinds:
-            lines.append("Pass on what the operator needs from each role's reply, in your own post.")
-        if "request" in kinds:
-            lines.append(
-                "Answer each request with `nbs-cli post --kind answer --file notebook/post.md`;"
-                " the runner passes your answer back to whoever asked."
-            )
-        lines += self.worker_lines(role, events)
-        if "tile" in role.role.sinks and not role.chat:
-            lines.append(
-                "Keep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md`"
-                " (one or two lines; alert only when someone must act)."
-            )
-        lines.append("Post only what the operator needs, then end your turn.")
-        return "\n".join(lines)
-
-    def worker_lines(self, role: RoleState, events: list[dict[str, Any]]) -> list[str]:
-        """What a worker role's call must do, for the events it got."""
-        worker = role.role.worker
-        kinds = {e["kind"] for e in events}
-        lines: list[str] = []
-        if worker == "plotter" and "keys" in kinds:
-            lines += ["", "The runner plots every run itself with nbs-reduce; it called you because it could not "
-                      "settle the keys for these runs. For each:",
-                      "1. Run `nbs-reduce keys RUN` and choose the signal(s) and normalization from what each key"
-                      " is and its signal check. Never pick a key with no signal; if no key shows the edge, say so.",
-                      "2. Plot with `nbs-reduce plot RUN --signal K --norm K --kind normalized -o plots/NAME.png`,"
-                      " store it with `nbs-cli attach plots/NAME.png --alt \"...\" --run RUN`, and post your tile with"
-                      " `nbs-cli post --tile --severity info --figure att:ID --file notebook/tile.md`: the keys and why.",
-                      "3. Write your choice as JSON, `{\"signal\": [\"K\"], \"norm\": \"K\" or null, \"why\": \"...\"}`,"
-                      " to the file named for that run below. The runner then uses those keys for the next runs of the"
-                      " same plan and detectors without calling you."]
-            lines += [f"- run {e['run_uids'][0]}: write `{e['choice_file']}`" for e in events
-                      if e["kind"] == "keys" and e.get("choice_file") and e["run_uids"]]
-        if worker == "integrity" and kinds & {"alert", "flag"}:
-            lines += ["", "You check the data's integrity. For each alert or flag:",
-                      "- Give a differential diagnosis: at least three causes that could explain it (for example"
-                      " sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong"
-                      " keys, a real feature of the sample), and what would tell them apart.",
-                      "- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare"
-                      " against earlier runs or references; nbs-cli run, beam, device) before you post.",
-                      "- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log`"
-                      " of a driver session) before you post; the manager weighs both views.",
-                      "- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when"
-                      " someone must act) with `--runs` for the runs, and keep your tile to one line."]
-        if worker == "health" and "beam" in kinds:
-            lines += ["", "The runner has already written your tile from the beam map and status PVs. Explain the"
-                      " change in one or two lines: what it means for running and queued scans, the likely cause"
-                      " (nbs-cli beam --full shows the map), and whether a person must act. Post that to your tile"
-                      " with the same severity, or alert only if a person must act now."]
-        return lines
+        if digest is None and any(e["kind"] == "digest" for e in events):
+            digest = self.digest_material(role)
+        return role.impl.prompt(events, digest)
 
     def recheck_prompt(self, event: dict[str, Any]) -> str:
         """
@@ -1308,12 +1175,10 @@ class AssistantAgent(BaseAgent):
             state.pending.remove(recheck)
         else:
             events, state.pending = state.pending, []
-        urgent = any(e["kind"] in URGENT_EVENTS for e in events)
-        model = state.role.alert_model if urgent else state.role.model
-        if recheck is not None and recheck.get("model"):
-            model = recheck["model"]
-        digest = self.digest_material(state) if any(e["kind"] == "digest" for e in events) else None
-        prompt = self.build_prompt(events, role=state, digest=digest)
+        spec = state.impl.plan_call(events)
+        if spec is None:
+            return
+        model, prompt, digest = spec.model, spec.prompt, spec.keep.get("digest")
         record = self.agent_log.get(state.uid) or {}
         n = int(record.get("calls") or 0) + 1
         reasons = sorted({e["kind"] for e in events})
@@ -1324,7 +1189,7 @@ class AssistantAgent(BaseAgent):
             "NBS_CLI_ROLE": state.cli_role, "NBS_AGENT_UID": "", "NBS_ASSISTANT_PROMPT": prompt,
             "NBS_MODEL": model or "", "NBS_ASSISTANT_CALL": str(n),
             "NBS_RECHECK_OF": repr(recheck["post"]["t"]) if recheck is not None else "",
-            "NBS_ASSISTANT_SKILL": state.role.skill,
+            "NBS_ASSISTANT_SKILL": spec.skill,
         }
         driver = f"assistant-call-{n}" if state.chat else f"assistant-{state.name}-call-{n}"
         try:
@@ -1338,7 +1203,7 @@ class AssistantAgent(BaseAgent):
             "log_len": len(record.get("log") or []),
             "requests": [e["request"] for e in events if e.get("request")],
             "digest": digest and {"marks": digest["marks"], "ended": digest["ended"]},
-            "keys": [e for e in events if e["kind"] == "keys"],
+            "spec": spec, "events": events,
         }
         run_uids = sorted({u for e in events for u in e["run_uids"]})
         kept = dict(list((record.get("call_events") or {}).items())[-(CALL_EVENTS_KEPT - 1):])
@@ -1383,25 +1248,7 @@ class AssistantAgent(BaseAgent):
                 text += f"\n\nIts last reply was:\n\n{reply.strip()}"
         run_uids = sorted({u for p in posts for u in p.get("run_uids") or []})
         for request in call["requests"]:
-            if request.get("thread"):
-                try:
-                    self.threads.add(request["thread"], "reply", text, role=state.name, source=state.source,
-                                     request_t=request["t"], run_uids=run_uids or None, t=self.clock())
-                    continue
-                except Exception:
-                    LOGGER.exception("Could not pass the %s role's reply to thread %s; it goes to the main record",
-                                     state.name, request["thread"])
-            reply_to = request.get("reply_to") or self.chat.uid
-            try:
-                self.agent_log.append(
-                    reply_to, "reply", text, source=state.source, role=state.name,
-                    request_t=request["t"], run_uids=run_uids or None,
-                )
-            except Exception:
-                LOGGER.exception("Could not pass the %s role's reply to %s", state.name, reply_to)
-                continue
-            if reply_to == self.chat.uid:
-                self._add_event("reply", f"the {state.name} role replied: {text}", run_uids, role=self.chat)
+            actions.execute(self, state, Reply(request, text, tuple(run_uids)))
 
     def _save_notebook(self, state: RoleState) -> None:
         """Keep a headless role's notebook in its record, where ``nbs-cli role show`` reads it."""
@@ -1439,8 +1286,13 @@ class AssistantAgent(BaseAgent):
                     LOGGER.exception("Failed to record the assistant call exit")
                 if not state.chat:
                     self._save_notebook(state)
-                if call.get("keys") and state.name in self.plotters:
-                    self.plotters[state.name].collect_choices(call["keys"])
+                result = CallResult(
+                    spec=call["spec"], events=[Event.from_dict(e) for e in call["events"]], returncode=returncode,
+                    timed_out=bool(call.get("timed_out")), log_path=launched.log_path, served_model=served,
+                    posts=[], final_text=None,
+                )
+                for action in state.impl.on_call_done(result):
+                    actions.execute(self, state, action)
                 if call.get("requests"):
                     self._forward_replies(state, call, launched.log_path)
                 if returncode != 0:
