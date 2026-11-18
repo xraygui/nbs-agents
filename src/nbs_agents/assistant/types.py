@@ -158,6 +158,9 @@ class CallResult:
         The call's number in the role's record.
     started : float, optional
         When it started (epoch seconds).
+    error : str or None, optional
+        The error result the call ended with (such as a session that could
+        not be resumed); None when it did not end in one.
     """
 
     spec: CallSpec
@@ -170,6 +173,7 @@ class CallResult:
     final_text: Optional[str]
     n: Optional[int] = None
     started: float = 0.0
+    error: Optional[str] = None
 
 
 @dataclass
@@ -303,4 +307,30 @@ class Tag:
     fields: dict[str, Any]
 
 
-Action = Union[Post, Tile, Emit, Reply, Note, State, Tag]
+@dataclass
+class NotebookEntry:
+    """
+    Add a section to a file in the role's ``notebook/``, keeping the newest.
+
+    Attributes
+    ----------
+    name : str
+        File name, such as ``threads.md``.
+    title : str
+        The file's first line.
+    heading : str
+        The section's heading line (``## ...``).
+    text : str
+        The section's text.
+    keep : int
+        Most sections kept, this one included.
+    """
+
+    name: str
+    title: str
+    heading: str
+    text: str
+    keep: int
+
+
+Action = Union[Post, Tile, Emit, Reply, Note, State, Tag, NotebookEntry]

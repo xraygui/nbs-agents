@@ -1,16 +1,17 @@
 """
 Carry out the actions roles return (``types.Post``, ``Tile``, ``Emit``,
-``Reply``, ``Note``, ``State``, ``Tag``) against the agent log, the tiles and the
+``Reply``, ``Note``, ``State``, ``Tag``, ``NotebookEntry``) against the agent log, the tiles and the
 threads. Roles never write anything themselves.
 """
 
 import logging
+from pathlib import Path
 from typing import Any
 
 from nbs_agents.agentlog import ASSISTANT_POST_KINDS
 from nbs_agents.tiles import TileStore
 
-from .types import Emit, Event, Note, Post, Reply, State, Tag, Tile
+from .types import Emit, Event, Note, NotebookEntry, Post, Reply, State, Tag, Tile
 
 LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ def execute(agent: Any, state: Any, action: Any) -> None:
                 state.uid, lambda e: e.get("call") == action.call and e.get("kind") in ASSISTANT_POST_KINDS,
                 **action.fields,
             )
+        elif isinstance(action, NotebookEntry):
+            notebook_entry(Path(state.role.workdir).expanduser() / "notebook" / action.name, action)
         else:
             raise TypeError(f"not an action: {action!r}")
     except Exception:
@@ -91,3 +94,13 @@ def reply(agent: Any, state: Any, action: Reply) -> None:
         return
     if reply_to == agent.chat.uid:
         agent._add_event("reply", f"the {state.name} role replied: {text}", run_uids, role=agent.chat)
+
+
+def notebook_entry(path: Path, action: NotebookEntry) -> None:
+    """Append a section to a notebook file, keeping the newest ``keep`` sections under its title."""
+    old = path.read_text() if path.exists() else ""
+    sections = [s for s in old.split("\n## ") if s.strip() and not s.startswith("# ")]
+    sections = [s if s.startswith("## ") else "## " + s for s in sections][-(action.keep - 1):]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{action.title}\n\n" + "\n\n".join(
+        [s.strip() for s in sections] + [f"{action.heading}\n{action.text}"]) + "\n")

@@ -162,6 +162,10 @@ class ManagerBase(Role):
         prompt = "\n".join(prompting.template(__name__, "thread_close.md")).format(thread_id=thread["id"], minutes=minutes)
         return CallSpec(prompt=prompt, model=self.cfg.model, skill=self.cfg.skill, tag="thread-close")
 
+    def conversation_answer(self, result: CallResult) -> Optional[str]:
+        """The answer a thread call gave (its final message), or None when it gave none."""
+        return (result.final_text or "").strip() or None
+
     def thread_prompt(self, thread: dict[str, Any], resume: bool) -> str:
         """The prompt of ``conversation_call``."""
         messages = thread.get("messages") or []
