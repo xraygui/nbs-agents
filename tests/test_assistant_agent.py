@@ -78,8 +78,9 @@ class FakeLauncher:
         self.terminated.append(agent_uid)
         return True
 
-    def finish(self, returncode=0):
-        self.on_exit(SimpleNamespace(log_path="/tmp/x.log"), returncode)
+    def finish(self, returncode=0, uid=None):
+        uid = uid or self.calls[-1]["uid"]
+        self.on_exit(SimpleNamespace(agent_uid=uid, log_path="/tmp/x.log"), returncode)
 
 
 class TriageTests(unittest.TestCase):
@@ -286,7 +287,7 @@ class AssistantAgentTests(unittest.TestCase):
             f.write('{"type": "assistant"}\nnot json\n{"type": "result", "result": "L2 on gold is fine."}\n')
         self.log.message(self.uid, "which stripe at 6 keV?", source="gui")
         agent.tick()
-        self.launcher.on_exit(SimpleNamespace(log_path=log_path), 0)
+        self.launcher.on_exit(SimpleNamespace(agent_uid=self.launcher.calls[-1]["uid"], log_path=log_path), 0)
         last = self.record()["log"][-1]
         self.assertEqual(last["kind"], "error")
         self.assertIn("without posting an answer", last["text"])
@@ -386,7 +387,7 @@ class ModelAndRecheckTests(unittest.TestCase):
         agent._add_event("checkin", "hourly", [])
         agent._dispatch()
         self.post("summary", "all fine", 1, "claude-auto")
-        self.launcher.on_exit(SimpleNamespace(log_path=log_path), 0)
+        self.launcher.on_exit(SimpleNamespace(agent_uid=self.launcher.calls[-1]["uid"], log_path=log_path), 0)
         posts = {e["text"]: e for e in self.record()["log"]}
         self.assertEqual(posts["all fine"]["model"], "claude-auto")
         self.assertEqual(posts["all fine"]["served_model"], "claude-haiku-5-5")

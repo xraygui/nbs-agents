@@ -349,7 +349,7 @@ class ThreadTests(ManagerCase):
     def test_threads_md_keeps_the_newest(self):
         for i in range(45):
             thread = ThreadStore.for_agent_log(self.log).create(f"q{i}", "jamie")
-            self.agent._close_thread(thread, f"summary {i}")
+            self.agent.conversations.close(thread, f"summary {i}")
         notes = Path(self.workdir, "notebook", "threads.md").read_text()
         self.assertEqual(notes.count("\n## "), 40)
         self.assertIn("summary 44", notes)

@@ -37,12 +37,10 @@ messages driver agents. It is not opened with ``open_agent`` and never sits in
 the queue.
 """
 
-import functools
 import logging
 import os
 import threading
 import time
-import uuid
 from pathlib import Path
 from typing import Any, Optional
 
@@ -56,19 +54,20 @@ from nbs_agents.agentlog import (
 from nbs_agents.catalog import ZMQCatalog, ZMQRun
 from ..cli.config import ASSISTANT_ROLE, ASSISTANT_ROLE_PREFIX, AssistantConfig, RoleConfig
 from ..directives import DirectiveStore, directives_text, expired, log_directive
-from ..threads import ThreadStore, unseen
+from ..threads import ThreadStore
 from ..runtypes import RunContext, RunFacts, RunHistory, check_run, reduce_run
 from ..runtypes.base import run_line  # noqa: F401  (re-exported: run lines live with the run types)
 from nbs_agents.constants import AGENT_UID_KEY, CLOSE_AGENT_PLAN, OPEN_AGENT_PLAN
-from .launcher import ClaudeLauncher, LaunchedAgent
-from .timing import served_model_file
+from .launcher import ClaudeLauncher
+from .calls import Call, CallRunner
+from .conversations import Conversations
 from . import actions
 from .roles import role_class
 from .roles.base import URGENT_EVENTS, Accepted
 from .roles.context import SNAPSHOT_LOG_ENTRIES, RoleContext
 from .roles.manager import describe_group, entry_line  # noqa: F401  (re-exported)
 from .roles.plotter import series_key
-from .types import CallResult, Event, Reply
+from .types import CallResult, Reply
 # Re-exported: callers outside this package (sst-assistant) import these from here.
 from .workdir import SKILL_DIR, final_result, last_reply, prepare_workdir, read_notebook, set_settings_role  # noqa: F401
 from nbs_agents.agents.base import BaseAgent
@@ -79,7 +78,8 @@ LOGGER = logging.getLogger(__name__)
 SENTINEL_PLANS = (OPEN_AGENT_PLAN, CLOSE_AGENT_PLAN)
 # Events that need the stronger model
 # Sections of notebook/threads.md kept (the newest)
-THREAD_SUMMARIES_KEPT = 40
+# Launches of a role call before its events are dropped
+LAUNCH_TRIES = 3
 # Run fields shown on a driver record entry in a digest
 # Calls whose events the record keeps, so a post can be re-checked later
 CALL_EVENTS_KEPT = 30
@@ -260,6 +260,8 @@ class RoleState:
         # for the chat role, the active one of its managers
         self.impl: Any = None
         self.managers: dict[str, Any] = {}
+        # When its last call failed to start, so the retry waits a tick
+        self.launch_failed_t: Optional[float] = None
         self.last_heartbeat = 0.0
         self.last_checkin_t = 0.0
 
@@ -357,8 +359,6 @@ class AssistantAgent(BaseAgent):
         for role in config.resolved_roles().values():
             role_launcher = launchers.get(role.name, launcher if role.chat else None)
             state = RoleState(role, role_launcher, assistant_uid(clock(), None if role.chat else role.name))
-            if role_launcher is not None:
-                role_launcher.on_exit = functools.partial(self._on_call_exit, state)
             self.roles[role.name] = state
         self.chat = next(s for s in self.roles.values() if s.chat)
         # Event kind -> the role that takes it
@@ -366,6 +366,10 @@ class AssistantAgent(BaseAgent):
         # Open driver sessions (ExternalAgent blocks): agent_uid -> what the snapshot shows
         self.drivers: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
+        # Every Claude call, role calls and thread conversations alike
+        self.calls = CallRunner(agent_log, clock, config.call_timeout_s, self._lock)
+        for state in self.roles.values():
+            self.calls.attach(state.launcher)
         self._started_t = clock()
         self._last_run_t: Optional[float] = None
         self._manager_state: Optional[str] = None
@@ -373,8 +377,7 @@ class AssistantAgent(BaseAgent):
         self._stop_event = threading.Event()
         # Threads: running calls by thread id
         self.threads = ThreadStore.for_agent_log(agent_log)
-        self.thread_calls: dict[str, dict[str, Any]] = {}
-        self._pruned_t = 0.0
+        self.conversations = Conversations(self)
         # Directives, and the proposal they may expire with
         self.directives = DirectiveStore.for_agent_log(agent_log)
         self._proposal: Any = None
@@ -565,13 +568,7 @@ class AssistantAgent(BaseAgent):
             except Exception:
                 LOGGER.exception("Could not prepare the %s role's workdir %s", state.name, state.role.workdir)
         self.open_log()
-        # A thread call a previous runner left running is gone; its question is answered again
-        try:
-            for thread in self.threads.open_threads():
-                if thread.get("calling"):
-                    self.threads.update(thread["id"], calling=False, seen=thread.get("call_seen_before", 0))
-        except Exception:
-            LOGGER.exception("Could not reset the threads' running calls")
+        self.conversations.reset()
         self._thread = threading.Thread(target=self._loop, name="assistant", daemon=True)
         self._thread.start()
         for state in self.roles.values():
@@ -582,12 +579,9 @@ class AssistantAgent(BaseAgent):
         self._stop_event.set()
         for state in self.roles.values():
             state.impl.stop()
-        for thread_id in list(self.thread_calls):
-            if self.chat.launcher is not None:
-                self.chat.launcher.terminate(thread_id)
+        # Thread calls first, then the roles' calls
+        self.calls.terminate_all(first=lambda call: call.uid in self.conversations.running)
         for state in self.roles.values():
-            if state.call is not None and state.launcher is not None:
-                state.launcher.terminate(state.call["uid"])
             if not state.chat:
                 try:
                     self.agent_log.set_status(state.uid, "stopped", close_reason=reason)
@@ -763,7 +757,7 @@ class AssistantAgent(BaseAgent):
             self._check_directives()
             self._check_timeout()
             self._dispatch()
-            self._check_threads()
+            self.conversations.check()
             self._beat()
 
     def _check_operator(self) -> None:
@@ -780,7 +774,7 @@ class AssistantAgent(BaseAgent):
             elif message.get("thread"):
                 continue  # opened by nbs-cli or the web UI; the thread's own call answers it
             elif self.config.threads:
-                self._thread_from_message(message)
+                self.conversations.from_message(message)
             else:
                 self._add_event("question", f"operator asked: {message.get('text', '')}", role=self.chat)
 
@@ -849,19 +843,7 @@ class AssistantAgent(BaseAgent):
         return latest
 
     def _check_timeout(self) -> None:
-        for state in self.roles.values():
-            call = state.call
-            if call is None or state.launcher is None:
-                continue
-            if self.clock() - call["t"] > self.config.call_timeout_s and not call.get("timed_out"):
-                call["timed_out"] = True
-                LOGGER.warning("Assistant %s call %s timed out; stopping it", state.name, call["n"])
-                state.launcher.terminate(call["uid"])
-        for thread_id, call in self.thread_calls.items():
-            if self.clock() - call["t"] > self.config.call_timeout_s and not call.get("timed_out"):
-                call["timed_out"] = True
-                LOGGER.warning("Assistant thread %s call timed out; stopping it", thread_id)
-                self.chat.launcher.terminate(thread_id)
+        self.calls.check_timeouts()
 
     def _current_proposal(self) -> Any:
         """The beamline's proposal metadata, read at most every few minutes; None if unknown."""
@@ -938,6 +920,8 @@ class AssistantAgent(BaseAgent):
     def _dispatch_role(self, state: RoleState) -> None:
         if state.call is not None or not state.pending or not self._active:
             return
+        if state.launch_failed_t is not None and self.clock() - state.launch_failed_t < self.config.poll_s:
+            return
         if state.launcher is None:
             if any(e["kind"] in URGENT_EVENTS for e in state.pending):
                 LOGGER.warning("Assistant %s has events but no launcher: %s", state.name, [e["text"] for e in state.pending])
@@ -955,32 +939,42 @@ class AssistantAgent(BaseAgent):
         spec = impl.plan_call(events)
         if spec is None:
             return
-        model, prompt, digest = spec.model, spec.prompt, spec.keep.get("digest")
+        model, digest = spec.model, spec.keep.get("digest")
         record = self.agent_log.get(state.uid) or {}
         n = int(record.get("calls") or 0) + 1
         reasons = sorted({e["kind"] for e in events})
-        args = ["--role", "assistant"]
-        if model:
-            args += ["--model", model]
         env = {
-            "NBS_CLI_ROLE": state.cli_role, "NBS_AGENT_UID": "", "NBS_ASSISTANT_PROMPT": prompt,
-            "NBS_MODEL": model or "", "NBS_ASSISTANT_CALL": str(n),
+            "NBS_ASSISTANT_CALL": str(n),
             "NBS_RECHECK_OF": repr(recheck["post"]["t"]) if recheck is not None else "",
-            "NBS_ASSISTANT_SKILL": spec.skill,
         }
         driver = f"assistant-call-{n}" if state.chat else f"assistant-{state.name}-call-{n}"
+        log_len = len(record.get("log") or [])
         try:
-            launched = state.launcher.launch(state.uid, None, driver, extra_args=args, env=env)
+            launched = self.calls.launch(
+                f"{state.name}:{n}", state.launcher, state.uid, driver, spec, state.cli_role, owner=self._role_call_done,
+                env=env, events=events, log_len=log_len, info={"n": n, "role": state.name},
+            )
         except Exception as exc:
-            LOGGER.exception("Could not start an assistant %s call", state.name)
+            tries = max(e.get("launch_failures", 0) for e in events) + 1
+            if tries < LAUNCH_TRIES:
+                # Back to the front of the queue, for the next tick
+                LOGGER.exception("Could not start an assistant %s call (try %s of %s); its events wait",
+                                 state.name, tries, LAUNCH_TRIES)
+                for event in events:
+                    event["launch_failures"] = tries
+                state.pending[:0] = events
+                state.launch_failed_t = self.clock()
+                return
+            LOGGER.exception("Could not start an assistant %s call; its events are dropped", state.name)
             self._role_log(state, "error", f"could not start a call: {exc}")
             return
+        state.launch_failed_t = None
         state.call = {
             "n": n, "uid": state.uid, "t": self.clock(), "model": model, "reasons": reasons,
-            "log_len": len(record.get("log") or []),
+            "log_len": log_len,
             "requests": [e["request"] for e in events if e.get("request")],
             "digest": digest and {"marks": digest["marks"], "ended": digest["ended"]},
-            "spec": spec, "events": events, "impl": impl,
+            "spec": spec, "events": events, "impl": impl, "id": launched.id,
         }
         run_uids = sorted({u for e in events for u in e["run_uids"]})
         kept = dict(list((record.get("call_events") or {}).items())[-(CALL_EVENTS_KEPT - 1):])
@@ -1036,197 +1030,50 @@ class AssistantAgent(BaseAgent):
         except Exception:
             LOGGER.exception("Could not keep the %s role's notebook in its record", state.name)
 
-    def _on_call_exit(self, state: RoleState, launched: LaunchedAgent, returncode: int) -> None:
-        if getattr(launched, "agent_uid", None) in self.thread_calls:
-            self._on_thread_exit(launched, returncode)
-            return
-        with self._lock:
-            call, state.call = state.call, None
-            if call is not None:
-                duration = round(self.clock() - call["t"], 1)
-                served = served_model_file(launched.log_path)
-                try:
-                    record = self.agent_log.get(call["uid"]) or {}
-                    last = dict(record.get("last_call") or {})
-                    last.update(returncode=returncode, duration_s=duration)
-                    if last.get("n") == call["n"] and served:
-                        last["served_model"] = served
-                    self.agent_log.update(call["uid"], last_call=last)
-                    if served:
-                        # Only where it says more than the model asked for (a gateway alias, or none)
-                        self.agent_log.annotate(
-                            call["uid"],
-                            lambda e: e.get("call") == call["n"] and e.get("model") != served,
-                            served_model=served,
-                        )
-                except Exception:
-                    LOGGER.exception("Failed to record the assistant call exit")
-                if not state.chat:
-                    self._save_notebook(state)
-                if call.get("requests"):
-                    self._forward_replies(state, call, launched.log_path)
-                if returncode != 0:
-                    why = "timed out" if call.get("timed_out") else f"exited with status {returncode}"
-                    self._role_log(state, "error", f"call {call['n']} {why}; see {launched.log_path}")
-                elif "question" in call["reasons"]:
-                    self._check_answered(state, call, launched.log_path)
-                elif "recheck" in call["reasons"]:
-                    self._check_answered(state, call, launched.log_path, ASSISTANT_POST_KINDS, "its re-check")
-                result = CallResult(
-                    spec=call["spec"], events=[Event.from_dict(e) for e in call["events"]], returncode=returncode,
-                    timed_out=bool(call.get("timed_out")), log_path=launched.log_path, served_model=served,
-                    posts=[], final_text=None, n=call["n"], started=call["t"],
-                )
-                for action in call["impl"].on_call_done(result):
-                    actions.execute(self, state, action)
-            self._dispatch()
-            if call is not None and any(r.get("thread") for r in call.get("requests") or []):
-                self._check_threads()
-            self._beat(force=True)
-
-    # ---------------------------------------------------------------- threads
-
-    def _thread_from_message(self, message: dict[str, Any]) -> None:
-        """Open a thread for a question written straight into the main record (as older UIs do)."""
-        by = message.get("by") or message.get("source") or "operator"
-        try:
-            thread = self.threads.create(
-                message.get("text", ""), by, source=message.get("source") or "operator",
-                marker={"record": self.chat.uid, "t": message["t"]}, t=self.clock(),
-            )
-            self.agent_log.annotate(self.chat.uid, lambda e: e.get("t") == message["t"] and e.get("kind") == "operator",
-                                    thread=thread["id"])
-        except Exception:
-            LOGGER.exception("Could not open a thread for an operator question; answering it in the record")
-            self._add_event("question", f"operator asked: {message.get('text', '')}", role=self.chat)
-
-    def _check_threads(self) -> None:
-        """Answer new questions and replies in threads, and close the quiet ones."""
-        if not self._active or self.chat.launcher is None:
-            return
-        try:
-            threads = self.threads.open_threads()
-        except Exception:
-            LOGGER.exception("Could not read the threads")
-            return
-        now = self.clock()
-        for thread in threads:
-            if thread["id"] in self.thread_calls or len(self.thread_calls) >= max(1, self.config.thread_calls):
-                continue
-            if unseen(thread):
-                self._thread_call(thread)
-            elif now - (thread.get("last_t") or 0) > self.config.thread_idle_s:
-                self._thread_call(thread, closing=True)
-        if now - self._pruned_t > STATUS_REFRESH_S:
-            self._pruned_t = now
+    def _role_call_done(self, running: Call, result: CallResult) -> None:
+        """A role's call ended (the call runner holds the lock): record it and let the role act on it."""
+        state = self.roles[running.info["role"]]
+        returncode, log_path = result.returncode, result.log_path
+        call, state.call = state.call, None
+        if call is not None:
+            call["timed_out"] = running.timed_out
+            duration = round(self.clock() - call["t"], 1)
+            served = result.served_model
             try:
-                self.threads.prune(now - self.config.thread_keep_days * 86400)
+                record = self.agent_log.get(call["uid"]) or {}
+                last = dict(record.get("last_call") or {})
+                last.update(returncode=returncode, duration_s=duration)
+                if last.get("n") == call["n"] and served:
+                    last["served_model"] = served
+                self.agent_log.update(call["uid"], last_call=last)
+                if served:
+                    # Only where it says more than the model asked for (a gateway alias, or none)
+                    self.agent_log.annotate(
+                        call["uid"],
+                        lambda e: e.get("call") == call["n"] and e.get("model") != served,
+                        served_model=served,
+                    )
             except Exception:
-                LOGGER.exception("Could not prune old threads")
+                LOGGER.exception("Failed to record the assistant call exit")
+            if not state.chat:
+                self._save_notebook(state)
+            if call.get("requests"):
+                self._forward_replies(state, call, log_path)
+            if returncode != 0:
+                why = "timed out" if call.get("timed_out") else f"exited with status {returncode}"
+                self._role_log(state, "error", f"call {call['n']} {why}; see {log_path}")
+            elif "question" in call["reasons"]:
+                self._check_answered(state, call, log_path)
+            elif "recheck" in call["reasons"]:
+                self._check_answered(state, call, log_path, ASSISTANT_POST_KINDS, "its re-check")
+            for action in call["impl"].on_call_done(result):
+                actions.execute(self, state, action)
+        self._dispatch()
+        if call is not None and any(r.get("thread") for r in call.get("requests") or []):
+            self.conversations.check()
+        self._beat(force=True)
 
-    def _thread_call(self, thread: dict[str, Any], closing: bool = False, fresh: bool = False) -> None:
-        """
-        Start a call for a thread: an answer to what is new in it, or its
-        closing summary. It resumes the thread's Claude session unless the
-        session does not exist yet or ``fresh`` asks for a new one.
-        """
-        state = self.chat
-        thread_id = thread["id"]
-        resume = bool(thread.get("started")) and not fresh
-        if closing and not resume:
-            self._close_thread(thread, None)
-            return
-        if fresh:
-            thread = self.threads.update(thread_id, session_id=str(uuid.uuid4()), started=False)
-        spec = state.impl.close_conversation(thread) if closing else state.impl.conversation_call(thread, resume)
-        if spec is None:
-            self._close_thread(thread, None)
-            return
-        model, prompt = spec.model, spec.prompt
-        args = ["--role", "assistant"]
-        if model:
-            args += ["--model", model]
-        args += ["--resume", thread["session_id"]] if resume else ["--session-id", thread["session_id"]]
-        env = {
-            "NBS_CLI_ROLE": state.cli_role, "NBS_AGENT_UID": "", "NBS_ASSISTANT_PROMPT": prompt,
-            "NBS_MODEL": model or "", "NBS_ASSISTANT_CALL": "", "NBS_RECHECK_OF": "",
-            "NBS_ASSISTANT_SKILL": state.role.skill, "NBS_ASSISTANT_THREAD": thread_id,
-        }
-        seen_before = thread.get("seen") or 0
-        try:
-            (Path(state.role.workdir).expanduser() / "notebook" / "threads" / thread_id).mkdir(parents=True, exist_ok=True)
-            launched = state.launcher.launch(thread_id, None, f"assistant-thread-{thread_id}", extra_args=args, env=env)
-        except Exception as exc:
-            LOGGER.exception("Could not start a call for thread %s", thread_id)
-            self.threads.add(thread_id, "error", f"could not start a call: {exc}", t=self.clock())
-            self.threads.mark_seen(thread_id, len(thread.get("messages") or []))
-            return
-        self.thread_calls[thread_id] = {
-            "t": self.clock(), "model": model, "closing": closing, "resume": resume, "fresh": fresh,
-            "seen_before": seen_before, "pid": launched.pid, "log_path": launched.log_path,
-        }
-        self.threads.mark_seen(thread_id, len(thread.get("messages") or []), calling=True, started=True,
-                               call_seen_before=seen_before, model=model)
-        LOGGER.info("Assistant thread %s call (%s, %s, %s)", thread_id, model,
-                    "closing" if closing else "resume" if resume else "new session", launched.pid)
-
-    def _on_thread_exit(self, launched: LaunchedAgent, returncode: int) -> None:
-        with self._lock:
-            thread_id = launched.agent_uid
-            call = self.thread_calls.pop(thread_id)
-            result = final_result(launched.log_path) or {}
-            failed = bool(result.get("is_error"))
-            reply = None if failed else (result.get("result") or "").strip() or None
-            served = served_model_file(launched.log_path)
-            try:
-                thread = self.threads.update(thread_id, calling=False)
-                if call["closing"]:
-                    self._close_thread(thread, reply if returncode == 0 else None)
-                elif reply:
-                    self.threads.add(thread_id, "answer", reply, model=call["model"], served_model=served,
-                                     t=self.clock())
-                elif call["resume"]:
-                    # The session could not be resumed (or the call failed): start a new
-                    # one that is shown the whole thread
-                    LOGGER.warning("Thread %s call exited %s without an answer; retrying in a new session",
-                                   thread_id, returncode)
-                    thread = self.threads.mark_seen(thread_id, call["seen_before"])
-                    self._thread_call(thread, fresh=True)
-                else:
-                    why = "timed out" if call.get("timed_out") else f"exited with status {returncode}"
-                    if failed and result.get("result"):
-                        why += f": {result['result']}"
-                    self.threads.add(thread_id, "error", f"the assistant could not answer (call {why}; see"
-                                     f" {launched.log_path})", t=self.clock())
-            except Exception:
-                LOGGER.exception("Could not record the end of thread %s's call", thread_id)
-            self._check_threads()
-
-    def _close_thread(self, thread: dict[str, Any], summary: Optional[str]) -> None:
-        """Close a thread: its summary goes into the chat role's notebook/threads.md and onto its marker."""
-        messages = thread.get("messages") or []
-        question = messages[0]["text"] if messages else ""
-        if not summary:
-            answers = sum(1 for m in messages if m.get("kind") == "answer")
-            summary = f"Asked: {question[:300]} ({answers} answer(s); closed without a summary)"
-        summary = summary.strip()
-        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(thread.get("created_t") or self.clock()))
-        heading = f"## {when} thread {thread['id']} ({thread.get('created_by')}): {question.splitlines()[0][:120] if question else ''}"
-        path = Path(self.chat.role.workdir).expanduser() / "notebook" / "threads.md"
-        try:
-            old = path.read_text() if path.exists() else ""
-            sections = [s for s in old.split("\n## ") if s.strip() and not s.startswith("# ")]
-            sections = [s if s.startswith("## ") else "## " + s for s in sections][-(THREAD_SUMMARIES_KEPT - 1):]
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("# Closed threads (newest last)\n\n" + "\n\n".join(
-                [s.strip() for s in sections] + [f"{heading}\n{summary}"]) + "\n")
-        except OSError:
-            LOGGER.exception("Could not write %s", path)
-        try:
-            self.threads.update(thread["id"], status="closed", summary=summary, closed_t=self.clock(), calling=False)
-            marker = thread.get("marker") or {}
-            if marker.get("record"):
-                self.agent_log.annotate(marker["record"], lambda e: e.get("t") == marker.get("t") and e.get("thread"),
-                                        thread_status="closed", thread_summary=summary)
-        except Exception:
-            LOGGER.exception("Could not close thread %s", thread["id"])
+    @property
+    def thread_calls(self) -> dict[str, Any]:
+        """The running thread calls, by thread id (``Conversations.running``)."""
+        return self.conversations.running

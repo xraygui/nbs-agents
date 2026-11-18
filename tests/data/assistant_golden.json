@@ -502,6 +502,26 @@
    },
    "role": "manager",
    "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:32:02 group finished (the next run changed plan, sample or edge): 1 run(s) of c_xas s2 C (scan 2) (runs: r2)\n\nSnapshot taken at 08:32:07, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000961.0,\"kind\":\"error\",\"text\":\"call 1 timed out; see <DIR1>/call1.log\",\"source\":\"assistant\"},{\"t\":1800000961.0,\"kind\":\"operator\",\"text\":\"is s2 ok?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"},{\"t\":1800001922.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s3, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s3\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
   }
  ],
  "failure_records": {
@@ -549,11 +569,6 @@
     "scan_id": 3,
     "source": "assistant",
     "text": "scan 3 c_xas success on s3, C edge, 60 pts, jump 2, J/N 182, i0 100"
-   },
-   {
-    "kind": "error",
-    "source": "assistant",
-    "text": "could not start a call: no claude-beamline"
    }
   ],
   "terminated": [
