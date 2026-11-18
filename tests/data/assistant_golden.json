@@ -292,6 +292,81 @@
   ],
   "tiles": {}
  },
+ "directive_checkin_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [checkin] 09:01:01 hourly check-in: runs finished in the last 60 min with no post from you\n\nSnapshot taken at 09:01:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\n\n## Directives (a person confirmed these; follow them until they expire)\nDirectives a person confirmed. Follow them until they expire.\n\n- Summarize U6 runs together (<DIRECTIVE>; confirmed by jamie; until 12h, at the latest 2027-01-15 20:00)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:01:00 scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100: run abort (runs: r2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\n## Directives (a person confirmed these; follow them until they expire)\nDirectives a person confirmed. Follow them until they expire.\n\n- Do not alert on U6 charging (<DIRECTIVE>; confirmed by jamie; until 12h, at the latest 2027-01-15 20:00)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  }
+ ],
+ "directive_checkin_records": {
+  "integrity": [],
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "alerts": [
+     "run abort"
+    ],
+    "edge": "C",
+    "exit_status": "abort",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s1",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   }
+  ],
+  "tiles": {
+   "integrity": null
+  }
+ },
  "plot_settings_calls": [
   {
    "args": [

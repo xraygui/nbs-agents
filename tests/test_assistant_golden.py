@@ -21,6 +21,7 @@ from nbs_agents.assistant.agent import AssistantAgent
 from nbs_agents.assistant.attachments import AttachmentStore
 from nbs_agents.cli.config import AssistantConfig, CliConfig, read_roles
 from nbs_agents.cli.core import Beamline
+from nbs_agents.directives import DirectiveStore, decide_directive, parse_expiry
 from nbs_agents.tiles import TileStore
 
 from test_assistant_agent import Clock, xas_run
@@ -296,6 +297,28 @@ class PlotSettingsGoldenTests(GoldenCase):
         self.check("plot_settings_calls", self.calls())
         self.check("plot_settings_records", self.records("manager", "plotter") | {
             "reduce": reduce.calls, "refused": refused})
+
+
+class DirectiveCheckinGoldenTests(GoldenCase):
+    """Confirmed directives in the prompts of the chat and a headless role, and the hourly check-in with roles."""
+
+    def test_directives_and_checkin(self):
+        self.make({"manager": {"mode": "chat"},
+                   "integrity": {"triggers": ["alert", "flag"], "worker": "integrity", "model": "opus"}})
+        store = DirectiveStore.for_agent_log(self.log)
+        for role, text in (("integrity", "Do not alert on U6 charging"), ("manager", "Summarize U6 runs together")):
+            directive = store.propose(role, text, parse_expiry("12h", self.clock.t), t=self.clock.t)
+            decide_directive(self.log, directive["id"], True, "jamie", chat_role="manager")
+        # Runs after the start, so the hourly check-in has something to report
+        self.clock.t += 60
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("r2", 2, status="abort"))
+        self.finish_all()
+        self.clock.t += self.config.checkin_s + 1
+        self.agent.tick()
+        self.finish_all()
+        self.check("directive_checkin_calls", self.calls())
+        self.check("directive_checkin_records", self.records("manager", "integrity"))
 
 
 if __name__ == "__main__":
