@@ -351,6 +351,17 @@ class ClaudeLauncherTests(unittest.TestCase):
         self.assertTrue(os.path.basename(plain.log_path).startswith("claude-assistan-"), plain.log_path)
         self.assertEqual(os.path.dirname(named.log_path), os.path.join(self.tmp.name, "logs"))
 
+    def test_workdir_per_call(self):
+        launcher = self.launcher()
+        folder = os.path.join(self.tmp.name, "role-a")
+        launched = launcher.launch("assistant-20261118", "g", "drv", workdir=folder)
+        launched.process.wait()
+        self.assertEqual(launched.workdir, folder)
+        self.assertTrue(os.path.isdir(folder))
+        default = launcher.launch("u12345678", "g", "drv")
+        default.process.wait()
+        self.assertEqual(default.workdir, os.path.join(self.tmp.name, "work", "u1234567"))
+
     def test_missing_command_raises(self):
         launcher = ClaudeLauncher("no-such-claude-xyz", self.tmp.name, self.tmp.name)
         self.assertRaises(FileNotFoundError, launcher.launch, "u3", "g", "drv")

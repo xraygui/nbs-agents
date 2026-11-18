@@ -22,7 +22,7 @@ from nbs_agents.directives import (
 from nbs_agents.threads import ThreadError, ThreadStore, open_thread, unseen
 from nbs_agents.tiles import TileStore
 
-from test_assistant_agent import Clock, FakeLauncher, xas_run
+from test_assistant_agent import Clock, FakeLauncher, role_views, xas_run
 
 ROLES = {
     "manager": {"mode": "chat"},
@@ -39,8 +39,8 @@ class Launcher(FakeLauncher):
         super().__init__()
         self.folder = tempfile.mkdtemp()
 
-    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None):
-        out = super().launch(agent_uid, goal, driver, extra_args, env, log_name)
+    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None, workdir=None):
+        out = super().launch(agent_uid, goal, driver, extra_args, env, log_name, workdir)
         out.log_path = os.path.join(self.folder, f"call{len(self.calls)}.log")
         self.calls[-1]["log_path"] = out.log_path
         return out
@@ -94,10 +94,12 @@ class ManagerCase(unittest.TestCase):
             enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus",
             roles=read_roles(self.roles) if self.roles else {},
         )
-        self.launcher = Launcher()
-        self.launchers = {"integrity": Launcher()} if self.roles else {}
+        # One launcher; each role's view of it
+        self.fake = Launcher()
+        self.launchers = role_views(self.fake, self.config.resolved_roles())
+        self.launcher = self.launchers["manager"]
         self.agent = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
-                                    clock=self.clock, launcher=self.launcher, launchers=self.launchers)
+                                    clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.main = assistant_uid(self.clock.t)
 

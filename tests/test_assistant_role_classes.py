@@ -19,7 +19,7 @@ from nbs_agents.assistant.roles.plotter import Plotter
 from nbs_agents.assistant.types import CallSpec, Event, Note, Post
 from nbs_agents.cli.config import AssistantConfig, read_roles
 
-from test_assistant_agent import Clock, FakeLauncher
+from test_assistant_agent import Clock, FakeLauncher, role_views
 from test_plugins import fake_entry_points
 
 ROLES = {
@@ -64,9 +64,10 @@ class RoleCase(unittest.TestCase):
         beamline.state.return_value = {}
         config = AssistantConfig(enabled=True, workdir=tempfile.mkdtemp(), model="sonnet", alert_model="opus",
                                  roles=read_roles(roles))
-        self.launchers = {name: FakeLauncher() for name in config.resolved_roles()}
+        self.fake = FakeLauncher()
+        self.launchers = role_views(self.fake, config.resolved_roles())
         self.agent = AssistantAgent(config, beamline, None, self.log, clock=self.clock,
-                                    launcher=self.launchers["manager"], launchers=self.launchers)
+                                    launcher=self.fake)
         self.agent.open_log()
         return self.agent
 

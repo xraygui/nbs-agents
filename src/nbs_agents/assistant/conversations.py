@@ -81,7 +81,7 @@ class Conversations:
 
     def check(self) -> None:
         """Answer new questions and replies in threads, and close the quiet ones."""
-        if not self.agent._active or self.chat.launcher is None:
+        if not self.agent._active or self.agent.calls.launcher is None:
             return
         try:
             threads = self.threads.open_threads()
@@ -129,9 +129,9 @@ class Conversations:
         self._calls += 1
         try:
             (Path(chat.role.workdir).expanduser() / "notebook" / "threads" / thread_id).mkdir(parents=True, exist_ok=True)
-            call = self.agent.calls.launch(
-                f"thread:{thread_id}:{self._calls}", chat.launcher, thread_id, f"assistant-thread-{thread_id}", spec,
-                chat.cli_role, owner=self.on_exit, env=env,
+            call = self.agent.calls.start(
+                f"thread:{thread_id}:{self._calls}", thread_id, f"assistant-thread-{thread_id}", spec,
+                chat.cli_role, chat.role.workdir, owner=self.on_exit, env=env,
                 info={"model": spec.model, "closing": closing, "resume": resume, "fresh": fresh,
                       "seen_before": seen_before},
             )

@@ -16,7 +16,7 @@ from nbs_agents.assistant.workers import cache_key, health_tile, key_args, statu
 from nbs_agents.cli.config import AssistantConfig, read_roles
 from nbs_agents.tiles import TileStore
 
-from test_assistant_agent import Clock, FakeLauncher, xas_run
+from test_assistant_agent import Clock, FakeLauncher, role_views, xas_run
 
 ROLES = {
     "manager": {"mode": "chat"},
@@ -78,12 +78,13 @@ class WorkerTestCase(unittest.TestCase):
         self.beamline.beam.return_value = {"expected": True, "endstation": "es1", "reason": None}
         self.beamline.status_pvs.return_value = {"shutter": {"value": "Open"}, "ring_current": {"value": 400.2}}
         self.beamline.manager.status.return_value = {"manager_state": "executing_queue"}
-        self.launchers = {name: FakeLauncher() for name in ROLES}
+        self.fake = FakeLauncher()
+        self.launchers = role_views(self.fake, ROLES)
         self.workdir = tempfile.mkdtemp()
         config = AssistantConfig(enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus",
                                  roles=read_roles(ROLES), reduce_wait_s=0)
         self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0",
-                                    clock=self.clock, launchers=self.launchers)
+                                    clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.plotter = self.agent.roles["plotter"].impl
         self.plotter.submit = self.plotter.handle  # no thread: plot at once

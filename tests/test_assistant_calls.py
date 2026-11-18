@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.assistant.agent import AssistantAgent
-from nbs_agents.assistant.calls import CallRunner, call_args
+from nbs_agents.assistant.calls import Calls, call_args
 from nbs_agents.assistant.types import CallSpec, SessionSpec
 from nbs_agents.cli.config import AssistantConfig
 from nbs_agents.threads import ThreadStore
@@ -26,18 +26,19 @@ def write_log(path, *messages):
             f.write(json.dumps(m) + "\n")
 
 
-class RunnerTests(unittest.TestCase):
+class CallsTests(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
         self.log = AgentLog(FakeRedis(), prefix="bl-")
-        self.runner = CallRunner(self.log, self.clock, 100.0, threading.RLock())
-        self.a, self.b = FakeLauncher(), FakeLauncher()
-        self.runner.attach(self.a)
-        self.runner.attach(self.b)
+        self.launcher = FakeLauncher()
+        self.calls = Calls(self.launcher, self.log, self.clock, 100.0, threading.RLock())
         self.done = []
 
     def owner(self, call, result):
         self.done.append((call.id, result))
+
+    def start(self, call_id, uid, prompt="p", **kw):
+        return self.calls.start(call_id, uid, "drv", CallSpec(prompt, "m", "s"), "assistant", "/w/" + uid, self.owner, **kw)
 
     def test_args(self):
         self.assertEqual(call_args(CallSpec("p", "m", "s")), ["--role", "assistant", "--model", "m"])
@@ -45,49 +46,51 @@ class RunnerTests(unittest.TestCase):
                          ["--role", "assistant", "--resume", "S"])
         self.assertEqual(call_args(CallSpec("p", "m", "s", session=SessionSpec("S", False)))[-2:], ["--session-id", "S"])
 
+    def test_no_launcher(self):
+        calls = Calls(None, self.log, self.clock, 100.0, threading.RLock())
+        with self.assertRaisesRegex(RuntimeError, "no launcher"):
+            calls.start("x:1", "rec", "drv", CallSpec("p", "m", "s"), "assistant", "/w", self.owner)
+
     def test_exits_are_routed_by_call(self):
-        self.runner.launch("x:1", self.a, "rec", "drv", CallSpec("p1", "m", "s"), "assistant", self.owner)
-        self.runner.launch("y:1", self.b, "rec", "drv", CallSpec("p2", "m", "s"), "assistant:y", self.owner,
-                           env={"NBS_ASSISTANT_CALL": "1"})
-        self.assertEqual(self.b.calls[0]["env"]["NBS_CLI_ROLE"], "assistant:y")
-        self.assertEqual(self.b.calls[0]["env"]["NBS_ASSISTANT_CALL"], "1")
-        self.b.finish(0)
-        self.a.finish(2)
+        self.start("x:1", "rec-x")
+        self.start("y:1", "rec-y", env={"NBS_ASSISTANT_CALL": "1"})
+        self.assertEqual(self.launcher.calls[1]["env"]["NBS_ASSISTANT_CALL"], "1")
+        self.launcher.finish(0, uid="rec-y")
+        self.launcher.finish(2, uid="rec-x")
         self.assertEqual([(i, r.returncode) for i, r in self.done], [("y:1", 0), ("x:1", 2)])
-        self.assertEqual(self.runner.running, {})
+        self.assertEqual(self.calls.running, {})
         # An exit nobody knows is ignored
-        self.a.on_exit(SimpleNamespace(agent_uid="other", log_path="/x"), 0)
+        self.launcher.on_exit(SimpleNamespace(agent_uid="other", log_path="/x"), 0)
         self.assertEqual(len(self.done), 2)
 
     def test_timeout(self):
-        self.runner.launch("x:1", self.a, "rec", "drv", CallSpec("p", "m", "s"), "assistant", self.owner)
+        self.start("x:1", "rec")
         self.clock.t += 50
-        self.runner.check_timeouts()
-        self.assertEqual(self.a.terminated, [])
+        self.calls.check_timeouts()
+        self.assertEqual(self.launcher.terminated, [])
         self.clock.t += 51
-        self.runner.check_timeouts()
-        self.runner.check_timeouts()
-        self.assertEqual(self.a.terminated, ["rec"])
-        self.a.finish(-15)
+        self.calls.check_timeouts()
+        self.calls.check_timeouts()
+        self.assertEqual(self.launcher.terminated, ["rec"])
+        self.launcher.finish(-15)
         self.assertTrue(self.done[0][1].timed_out)
 
     def test_result_has_served_model_posts_and_final_text(self):
         self.log.append("rec", "run", "a run")
-        call = self.runner.launch("x:1", self.a, "rec", "drv", CallSpec("p", "m", "s"), "assistant", self.owner,
-                                  log_len=1, info={"n": 4})
+        call = self.start("x:1", "rec", log_len=1, info={"n": 4})
         self.log.append("rec", "summary", "all good", call=4)
         self.log.append("rec", "run", "another run")
         path = os.path.join(tempfile.mkdtemp(), "call.log")
         write_log(path, {"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"},
                   {"type": "result", "result": "done"})
-        self.a.on_exit(SimpleNamespace(agent_uid="rec", log_path=path), 0)
+        self.launcher.on_exit(SimpleNamespace(agent_uid="rec", log_path=path), 0)
         result = self.done[0][1]
         self.assertEqual(result.served_model, "claude-sonnet-5-5")
         self.assertEqual([p["text"] for p in result.posts], ["all good"])
         self.assertEqual((result.final_text, result.error, result.n, result.started), ("done", None, 4, call.t))
         write_log(path, {"type": "result", "is_error": True, "result": "No conversation found"})
-        self.runner.launch("x:2", self.a, "rec", "drv", CallSpec("p", "m", "s"), "assistant", self.owner)
-        self.a.on_exit(SimpleNamespace(agent_uid="rec", log_path=path), 1)
+        self.start("x:2", "rec")
+        self.launcher.on_exit(SimpleNamespace(agent_uid="rec", log_path=path), 1)
         self.assertEqual((self.done[1][1].final_text, self.done[1][1].error), (None, "No conversation found"))
 
 

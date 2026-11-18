@@ -107,12 +107,11 @@ def start_assistant(config: CliConfig, catalog: ZMQCatalog, agent_log) -> "Assis
     if missing:
         LOGGER.error("Assistant disabled: [assistant.roles] name skills that are not installed: %s", missing)
         return None
-    launchers = {}
-    if (settings.command or "").strip():
-        launchers = {r.name: ClaudeLauncher(settings.command, r.workdir, settings.log_dir) for r in roles.values()}
+    # One launcher: each call runs in its role's working folder
+    launcher = ClaudeLauncher(settings.command, settings.workdir, settings.log_dir) if (settings.command or "").strip() else None
     beamline = Beamline(dataclasses.replace(config, role="assistant"))
     assistant = AssistantAgent(
-        settings, beamline, catalog, agent_log, launchers=launchers,
+        settings, beamline, catalog, agent_log, launcher=launcher,
         signal=config.signal, norm=config.norm, reference=config.reference,
     )
     assistant.start()

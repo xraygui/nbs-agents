@@ -70,7 +70,7 @@ class FakeLauncher:
         self.calls = []
         self.terminated = []
 
-    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None):
+    def launch(self, agent_uid, goal, driver, extra_args=None, env=None, log_name=None, workdir=None):
         self.calls.append({"uid": agent_uid, "driver": driver, "args": extra_args, "env": env})
         return SimpleNamespace(pid=1000 + len(self.calls), log_path=f"/tmp/call{len(self.calls)}.log")
 
@@ -81,6 +81,39 @@ class FakeLauncher:
     def finish(self, returncode=0, uid=None):
         uid = uid or self.calls[-1]["uid"]
         self.on_exit(SimpleNamespace(agent_uid=uid, log_path="/tmp/x.log"), returncode)
+
+
+class RoleView:
+    """
+    One role's share of the assistant's single launcher: its calls (by
+    ``NBS_CLI_ROLE``), and ``finish`` for its newest call.
+    """
+
+    def __init__(self, launcher, cli_role):
+        self.launcher = launcher
+        self.cli_role = cli_role
+
+    @property
+    def calls(self):
+        return [c for c in self.launcher.calls if (c["env"] or {}).get("NBS_CLI_ROLE") == self.cli_role]
+
+    @property
+    def terminated(self):
+        mine = {c["uid"] for c in self.calls}
+        return [u for u in self.launcher.terminated if u in mine]
+
+    @property
+    def folder(self):
+        return self.launcher.folder
+
+    def finish(self, *args, **kwargs):
+        kwargs.setdefault("uid", self.calls[-1]["uid"])
+        return self.launcher.finish(*args, **kwargs)
+
+
+def role_views(launcher, roles, chat="manager"):
+    """``{name: RoleView}`` for each role name."""
+    return {name: RoleView(launcher, "assistant" if name == chat else f"assistant:{name}") for name in roles}
 
 
 class TriageTests(unittest.TestCase):

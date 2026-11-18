@@ -234,6 +234,7 @@ class ClaudeLauncher:
         extra_args: Optional[list[str]] = None,
         env: Optional[dict[str, str]] = None,
         log_name: Optional[str] = None,
+        workdir: Optional[str] = None,
     ) -> LaunchedAgent:
         """
         Start a headless Claude for a session.
@@ -253,6 +254,8 @@ class ClaudeLauncher:
         log_name : str, optional
             Names the log file (``claude-NAME-TIME.log``); the session UID's
             first 8 characters if omitted.
+        workdir : str, optional
+            Working folder for this child, instead of the launcher's template.
 
         Returns
         -------
@@ -273,7 +276,7 @@ class ClaudeLauncher:
             argv = self.resolve_command()
             argv[1:1] = ["--headless", *(extra_args or [])]
             fill = {"uid": agent_uid, "uid8": agent_uid[:8]}
-            workdir = Path(self.workdir.format(**fill)).expanduser()
+            workdir = Path(workdir or self.workdir.format(**fill)).expanduser()
             workdir.mkdir(parents=True, exist_ok=True)
             log_dir = Path(self.log_dir.format(**fill)).expanduser()
             log_dir.mkdir(parents=True, exist_ok=True)

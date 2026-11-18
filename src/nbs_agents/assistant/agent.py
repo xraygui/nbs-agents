@@ -59,7 +59,7 @@ from ..runtypes import RunContext, RunFacts, RunHistory, check_run, reduce_run
 from ..runtypes.base import run_line  # noqa: F401  (re-exported: run lines live with the run types)
 from nbs_agents.constants import AGENT_UID_KEY, CLOSE_AGENT_PLAN, OPEN_AGENT_PLAN
 from .launcher import ClaudeLauncher
-from .calls import Call, CallRunner
+from .calls import Call, Calls
 from .conversations import Conversations
 from . import actions
 from .roles import role_class
@@ -250,9 +250,8 @@ class RoleState:
         Today's record: the main assistant record for the chat role.
     """
 
-    def __init__(self, role: RoleConfig, launcher: Optional[ClaudeLauncher], uid: str) -> None:
+    def __init__(self, role: RoleConfig, uid: str) -> None:
         self.role = role
-        self.launcher = launcher
         self.uid = uid
         self.pending: list[dict[str, Any]] = []
         self.call: Optional[dict[str, Any]] = None
@@ -311,16 +310,14 @@ class AssistantAgent(BaseAgent):
     agent_log : AgentLog
         Shared agent-log store holding the daily records.
     launcher : ClaudeLauncher, optional
-        Starts the chat role's calls, when ``launchers`` does not name it.
-        Without one, runs are still logged but no call is made.
+        Starts every call (each in its role's working folder). Without one,
+        runs are still logged but no call is made.
     signal, norm : str, optional
         Reducer detector and normalization keys.
     reference : str, optional
         Energy-reference detector key, for reducer plugins.
     clock : callable, optional
         Time source, for tests.
-    launchers : dict, optional
-        A launcher for each role, by name.
     """
 
     def __init__(
@@ -334,7 +331,6 @@ class AssistantAgent(BaseAgent):
         norm: str = "",
         reference: str = "",
         clock=time.time,
-        launchers: Optional[dict[str, ClaudeLauncher]] = None,
     ) -> None:
         super().__init__(
             agent_uid=assistant_uid(clock()),
@@ -354,11 +350,9 @@ class AssistantAgent(BaseAgent):
         self.run_context = RunContext(signal, norm, reference=reference,
                                       info=getattr(beamline, "info", None), ttl=STATUS_REFRESH_S, clock=clock)
         self.triage = Triage(config, self.run_context)
-        launchers = dict(launchers or {})
         self.roles: dict[str, RoleState] = {}
         for role in config.resolved_roles().values():
-            role_launcher = launchers.get(role.name, launcher if role.chat else None)
-            state = RoleState(role, role_launcher, assistant_uid(clock(), None if role.chat else role.name))
+            state = RoleState(role, assistant_uid(clock(), None if role.chat else role.name))
             self.roles[role.name] = state
         self.chat = next(s for s in self.roles.values() if s.chat)
         # Event kind -> the role that takes it
@@ -367,9 +361,7 @@ class AssistantAgent(BaseAgent):
         self.drivers: dict[str, dict[str, Any]] = {}
         self._lock = threading.RLock()
         # Every Claude call, role calls and thread conversations alike
-        self.calls = CallRunner(agent_log, clock, config.call_timeout_s, self._lock)
-        for state in self.roles.values():
-            self.calls.attach(state.launcher)
+        self.calls = Calls(launcher, agent_log, clock, config.call_timeout_s, self._lock)
         self._started_t = clock()
         self._last_run_t: Optional[float] = None
         self._manager_state: Optional[str] = None
@@ -399,8 +391,8 @@ class AssistantAgent(BaseAgent):
 
     @property
     def launcher(self) -> Optional[ClaudeLauncher]:
-        """The chat role's launcher."""
-        return self.chat.launcher
+        """The launcher every call runs through."""
+        return self.calls.launcher
 
     @property
     def pending(self) -> list[dict[str, Any]]:
@@ -920,7 +912,7 @@ class AssistantAgent(BaseAgent):
             return
         if state.launch_failed_t is not None and self.clock() - state.launch_failed_t < self.config.poll_s:
             return
-        if state.launcher is None:
+        if self.calls.launcher is None:
             if any(e.kind in URGENT_EVENTS for e in state.pending):
                 LOGGER.warning("Assistant %s has events but no launcher: %s", state.name, [e.text for e in state.pending])
             state.pending.clear()
@@ -948,8 +940,8 @@ class AssistantAgent(BaseAgent):
         driver = f"assistant-call-{n}" if state.chat else f"assistant-{state.name}-call-{n}"
         log_len = len(record.get("log") or [])
         try:
-            launched = self.calls.launch(
-                f"{state.name}:{n}", state.launcher, state.uid, driver, spec, state.cli_role, owner=self._role_call_done,
+            launched = self.calls.start(
+                f"{state.name}:{n}", state.uid, driver, spec, state.cli_role, state.role.workdir, owner=self._role_call_done,
                 env=env, events=events, log_len=log_len, info={"n": n, "role": state.name},
             )
         except Exception as exc:

@@ -18,7 +18,7 @@ from nbs_agents.cli.main import build_parser, main, run_command
 from nbs_agents.tiles import TileError, TileStore, acked_tile, acknowledge, next_tile
 
 import test_assistant_agent as base
-from test_assistant_agent import Clock, FakeLauncher, xas_run
+from test_assistant_agent import Clock, FakeLauncher, role_views, xas_run
 
 ROLES = {
     "manager": {"mode": "chat"},
@@ -134,14 +134,15 @@ class RoutingTests(unittest.TestCase):
         self.beamline.info.plan_info.return_value = {}
         self.beamline.beam.return_value = {"expected": True}
         self.beamline.manager.status.return_value = {"manager_state": "executing_queue"}
-        self.launchers = {name: FakeLauncher() for name in ROLES}
+        self.fake = FakeLauncher()
+        self.launchers = role_views(self.fake, ROLES)
         workdir = tempfile.mkdtemp()
         config = AssistantConfig(
             enabled=True, workdir=workdir, model="sonnet", alert_model="opus",
             roles=read_roles(ROLES),
         )
         self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0",
-                                    clock=self.clock, launchers=self.launchers)
+                                    clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.main = assistant_uid(self.clock.t)
 

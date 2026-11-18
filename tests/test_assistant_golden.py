@@ -25,7 +25,7 @@ from nbs_agents.directives import DirectiveStore, decide_directive, parse_expiry
 from nbs_agents.threads import ThreadStore
 from nbs_agents.tiles import TileStore
 
-from test_assistant_agent import Clock, xas_run
+from test_assistant_agent import Clock, role_views, xas_run
 from test_assistant_manager import Launcher, driver, driver_run
 from test_assistant_workers import FakeReduce, summary_out
 
@@ -91,12 +91,14 @@ class GoldenCase(unittest.TestCase):
         self.config = AssistantConfig(enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus",
                                       roles=read_roles(roles) if roles else {}, reduce_wait_s=0)
         resolved = self.config.resolved_roles()
-        self.launchers = {name: Launcher() for name in resolved}
         chat = next(n for n, r in resolved.items() if r.chat)
+        # One launcher; each role's view of its calls
+        self.fake = Launcher()
+        self.launchers = role_views(self.fake, resolved, chat)
         self.agent = AssistantAgent(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
-                                    launcher=self.launchers[chat], launchers=self.launchers)
+                                    launcher=self.fake)
         self.agent.open_log()
-        self.normalize = Normalizer(self.workdir, *(l.folder for l in self.launchers.values()))
+        self.normalize = Normalizer(self.workdir, self.fake.folder)
 
     def finish_all(self):
         """End every running call, in role order."""
@@ -362,11 +364,11 @@ class FailureGoldenTests(GoldenCase):
         while self.agent.thread_calls:
             chat.finish(1)
         # A call that cannot start
-        launch = chat.launch
-        chat.launch = lambda *a, **k: (_ for _ in ()).throw(OSError("no claude-beamline"))
+        launch = self.fake.launch
+        self.fake.launch = lambda *a, **k: (_ for _ in ()).throw(OSError("no claude-beamline"))
         self.clock.t += 60
         self.agent.on_run_stop(xas_run("r3", 3, sample="s3"))
-        chat.launch = launch
+        self.fake.launch = launch
         self.clock.t += 5
         self.agent.tick()
         self.finish_all()

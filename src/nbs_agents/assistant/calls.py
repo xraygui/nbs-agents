@@ -1,13 +1,13 @@
 """
-``CallRunner``: the one way the assistant starts a Claude call, for role
-calls and thread conversations alike. It builds the command line and
-environment from a ``CallSpec`` (and its ``SessionSpec``), launches through
-the role's launcher, keeps every running call in one table keyed by call id,
-stops calls that run past the timeout, and on exit builds a ``CallResult``
-and hands it to the call's owner.
+``Calls``: the one way the assistant starts a Claude call, for role calls
+and thread conversations alike. It owns the assistant's one launcher (a
+``ClaudeLauncher``, which only starts and stops processes), builds the
+command line and environment from a ``CallSpec`` (and its ``SessionSpec``),
+runs each call in its role's working folder, keeps every running call in one
+table keyed by call id, stops calls that run past the timeout, and on exit
+builds a ``CallResult`` and hands it to the call's owner.
 """
 
-import functools
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -30,8 +30,6 @@ class Call:
     ----------
     id : str
         Call id, such as ``manager:3`` or ``thread:1118-1349-090f:2``.
-    launcher : ClaudeLauncher
-        The launcher that started it.
     uid : str
         The record (role calls) or thread id (conversations) it was launched for;
         the launcher knows the child by it.
@@ -56,7 +54,6 @@ class Call:
     """
 
     id: str
-    launcher: Any
     uid: str
     spec: CallSpec
     t: float
@@ -79,12 +76,14 @@ def call_args(spec: CallSpec) -> list[str]:
     return args
 
 
-class CallRunner:
+class Calls:
     """
     Start, time out and finish the assistant's Claude calls.
 
     Parameters
     ----------
+    launcher : ClaudeLauncher or None
+        Starts the processes; None turns calls off.
     agent_log : AgentLog
         Where calls post; read for each call's posts.
     clock : callable
@@ -95,27 +94,22 @@ class CallRunner:
         The assistant's lock, held while an owner handles a call's exit.
     """
 
-    def __init__(self, agent_log: Any, clock: Callable[[], float], timeout_s: float, lock: Any) -> None:
+    def __init__(self, launcher: Any, agent_log: Any, clock: Callable[[], float], timeout_s: float, lock: Any) -> None:
+        self.launcher = launcher
         self.agent_log = agent_log
         self.clock = clock
         self.timeout_s = timeout_s
         self.lock = lock
         self.running: dict[str, Call] = {}
-        # (launcher, uid) -> call id, for the launcher's exit callback
-        self._launches: dict[tuple[int, str], str] = {}
-        self._attached: set[int] = set()
+        # The launcher knows each child by its uid: uid -> call id
+        self._launches: dict[str, str] = {}
+        if launcher is not None:
+            launcher.on_exit = self._on_exit
 
-    def attach(self, launcher: Any) -> None:
-        """Route a launcher's exits here (once per launcher)."""
-        if launcher is None or id(launcher) in self._attached:
-            return
-        self._attached.add(id(launcher))
-        launcher.on_exit = functools.partial(self._on_exit, launcher)
-
-    def launch(self, call_id: str, launcher: Any, uid: str, driver: str, spec: CallSpec, cli_role: str,
-               owner: Callable[[Call, CallResult], None], env: Optional[dict[str, str]] = None,
-               events: Optional[list[Event]] = None, log_len: Optional[int] = None,
-               info: Optional[dict[str, Any]] = None) -> Call:
+    def start(self, call_id: str, uid: str, driver: str, spec: CallSpec, cli_role: str, workdir: str,
+              owner: Callable[[Call, CallResult], None], env: Optional[dict[str, str]] = None,
+              events: Optional[list[Event]] = None, log_len: Optional[int] = None,
+              info: Optional[dict[str, Any]] = None) -> Call:
         """
         Start a call.
 
@@ -123,8 +117,6 @@ class CallRunner:
         ----------
         call_id : str
             Its id in the table.
-        launcher : ClaudeLauncher
-            The role's launcher.
         uid : str
             The record or thread it is for.
         driver : str
@@ -133,6 +125,8 @@ class CallRunner:
             Prompt, model, skill and session.
         cli_role : str
             ``NBS_CLI_ROLE`` for its nbs-cli.
+        workdir : str
+            The role's working folder.
         owner : callable
             Called with ``(call, result)`` when it ends.
         env : dict, optional
@@ -150,6 +144,8 @@ class CallRunner:
 
         Raises
         ------
+        RuntimeError
+            Without a launcher.
         Exception
             Whatever the launcher raises; nothing is recorded then.
         """
@@ -157,12 +153,14 @@ class CallRunner:
             "NBS_CLI_ROLE": cli_role, "NBS_AGENT_UID": "", "NBS_ASSISTANT_PROMPT": spec.prompt,
             "NBS_MODEL": spec.model or "", "NBS_ASSISTANT_SKILL": spec.skill, **(env or {}),
         }
-        launched = launcher.launch(uid, None, driver, extra_args=call_args(spec), env=full_env,
-                                   log_name=call_id.replace(":", "-"))
-        call = Call(call_id, launcher, uid, spec, self.clock(), owner, list(events or []), log_len, dict(info or {}),
+        if self.launcher is None:
+            raise RuntimeError("no launcher: [assistant] command is empty")
+        launched = self.launcher.launch(uid, None, driver, extra_args=call_args(spec), env=full_env,
+                                        log_name=call_id.replace(":", "-"), workdir=workdir)
+        call = Call(call_id, uid, spec, self.clock(), owner, list(events or []), log_len, dict(info or {}),
                     pid=launched.pid, log_path=launched.log_path)
         self.running[call_id] = call
-        self._launches[(id(launcher), uid)] = call_id
+        self._launches[uid] = call_id
         return call
 
     def check_timeouts(self) -> None:
@@ -172,7 +170,7 @@ class CallRunner:
             if now - call.t > self.timeout_s and not call.timed_out:
                 call.timed_out = True
                 LOGGER.warning("Assistant call %s timed out; stopping it", call.id)
-                call.launcher.terminate(call.uid)
+                self.launcher.terminate(call.uid)
 
     def terminate_all(self, first: Optional[Callable[[Call], bool]] = None) -> None:
         """Stop every running call (those ``first`` is true for first)."""
@@ -180,7 +178,7 @@ class CallRunner:
         if first is not None:
             calls.sort(key=lambda c: not first(c))
         for call in calls:
-            call.launcher.terminate(call.uid)
+            self.launcher.terminate(call.uid)
 
     def result(self, call: Call, log_path: str, returncode: Optional[int]) -> CallResult:
         """What a call left: its exit, served model, posts and final text."""
@@ -201,9 +199,9 @@ class CallRunner:
             error=(final.get("result") or "") if failed else None,
         )
 
-    def _on_exit(self, launcher: Any, launched: Any, returncode: int) -> None:
+    def _on_exit(self, launched: Any, returncode: int) -> None:
         with self.lock:
-            call_id = self._launches.pop((id(launcher), getattr(launched, "agent_uid", None)), None)
+            call_id = self._launches.pop(getattr(launched, "agent_uid", None), None)
             call = self.running.pop(call_id, None) if call_id is not None else None
             if call is None:
                 LOGGER.warning("A Claude call for %s ended that no assistant call knows", getattr(launched, "agent_uid", "?"))
