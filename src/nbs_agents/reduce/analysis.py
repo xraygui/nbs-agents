@@ -9,7 +9,7 @@ import numpy as np
 
 from .config import ReduceConfig
 from .keys import NORM_PROBLEMS, signal_check
-from .metrics import _round, baseline_metrics, edge_metrics
+from .ops import _round, baseline_metrics, edge_metrics
 from .runs import ReduceError, Run
 
 # Fraction of the points in the pre-edge line and the post-edge level of a normalized spectrum

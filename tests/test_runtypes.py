@@ -1,0 +1,236 @@
+"""Reduce operations, run types, their registries and the summaries built from them."""
+
+import importlib.metadata
+import json
+import unittest
+import unittest.mock
+
+import numpy as np
+
+import legacy_metrics
+from nbs_agents.reduce import ops as reduce_ops_module
+from nbs_agents.reduce.metrics import SummaryContext, is_xas, summarize
+from nbs_agents.reduce.ops import ReduceKeys, ReduceOp, get_op, reduce_ops, run_op
+from nbs_agents.reduce.ops.stats import detector_problems
+from nbs_agents import runtypes
+from nbs_agents.runtypes import (
+    GenericRunType,
+    RunContext,
+    RunHistory,
+    RunType,
+    XasRunType,
+    classify,
+    get_run_type,
+    reduce_run,
+    run_types,
+)
+from test_plugins import fake_entry_points
+
+XAS_START = {"plan_name": "c_xas", "scantype": "xas", "edge": "C", "element": "C", "detectors": ["sc", "i0"],
+             "hints": {"dimensions": [[["en_energy"], "primary"]]}}
+
+
+def xas_data(n=81, jump=2.0, noise=0.01, seed=0):
+    x = np.linspace(270, 310, n)
+    y = 1 + jump / (1 + np.exp(-(x - 285))) + np.random.default_rng(seed).normal(0, noise, x.size)
+    return {"en_energy": x, "sc": y * 100, "i0": np.full(x.size, 100.0)}
+
+
+def fixtures():
+    """(name, start, data, ctx) cases covering every branch of the old summaries."""
+    x = np.linspace(0, 1, 11)
+    nan_sc = xas_data()
+    nan_sc["sc"] = nan_sc["sc"].copy()
+    nan_sc["sc"][3] = np.nan
+    return [
+        ("xas", XAS_START, xas_data(), SummaryContext("sc", "i0")),
+        ("xas without norm", XAS_START, xas_data(), SummaryContext("sc", "")),
+        ("xas norm missing", XAS_START, {k: v for k, v in xas_data().items() if k != "i0"}, SummaryContext("sc", "i0")),
+        ("xas no signal", XAS_START, xas_data(), SummaryContext("tey", "i0")),
+        ("xas few points", XAS_START, xas_data(n=5), SummaryContext("sc", "i0")),
+        ("xas non-finite", XAS_START, nan_sc, SummaryContext("sc", "i0")),
+        ("xas no hints", {**XAS_START, "hints": {}}, xas_data(), SummaryContext("sc", "i0")),
+        ("energy axis", {"plan_name": "scan", "detectors": ["sc"], "motors": ["en_energy"]}, xas_data(),
+         SummaryContext("sc", "i0")),
+        ("xas plan table", {"plan_name": "n_xas", "detectors": ["sc"], "motors": ["m"]},
+         {"m": x, "sc": x * 2}, SummaryContext("sc", "", {"n_xas": {"edge": "N"}})),
+        ("generic", {"plan_name": "nbs_count", "detectors": ["sc"]}, {"sc": np.array([1.0, 2.0, 3.0])},
+         SummaryContext("sc", "i0")),
+        ("generic motors", {"plan_name": "scan", "detectors": ["sc", "img", "name"], "motors": ["m"],
+                            "hints": {"dimensions": [[["time"], "primary"]]}},
+         {"m": x, "sc": np.r_[x[:-1], np.nan], "img": np.ones((11, 2)), "name": np.array(["a"] * 11)},
+         SummaryContext("sc", "i0")),
+        ("generic all nan", {"plan_name": "count", "detectors": ["sc"]}, {"sc": np.full(4, np.nan)},
+         SummaryContext("sc", "i0")),
+        ("empty", XAS_START, {}, SummaryContext("sc", "i0")),
+    ]
+
+
+class SummaryRegressionTests(unittest.TestCase):
+    """The summaries built from run types and reduce operations match the old reducers exactly."""
+
+    def test_same_as_before(self):
+        for name, start, data, ctx in fixtures():
+            with self.subTest(name):
+                old = legacy_metrics.summarize(start, data, legacy_metrics.SummaryContext(
+                    ctx.signal, ctx.norm, ctx.xas_plans, ctx.reference))
+                new = summarize(start, data, ctx)
+                self.assertEqual(json.dumps(new), json.dumps(old))
+
+    def test_is_xas_same_as_before(self):
+        for name, start, data, ctx in fixtures():
+            with self.subTest(name):
+                old_ctx = legacy_metrics.SummaryContext(ctx.signal, ctx.norm, ctx.xas_plans)
+                self.assertEqual(is_xas(start, ctx), legacy_metrics.is_xas(start, old_ctx))
+
+
+class OpTests(unittest.TestCase):
+    def test_registry(self):
+        self.assertEqual({"stats", "xas_edge"}, set(reduce_ops()) & {"stats", "xas_edge"})
+        with self.assertRaisesRegex(KeyError, "known"):
+            get_op("nope")
+
+    def test_stats(self):
+        data = {"x": np.arange(10.0), "sc": np.r_[np.arange(9.0), np.nan], "z": np.zeros(10),
+                "f": np.full(10, 3.0), "sat": np.r_[np.arange(5.0), np.full(5, 9.0)]}
+        keys = ReduceKeys(dims=("x",), detectors=("sc", "z", "f", "sat", "missing"))
+        out = run_op("stats", data, keys)
+        self.assertEqual(out["points"], 10)
+        self.assertEqual(out["axes"], {"x": [0.0, 9.0]})
+        self.assertEqual(out["detectors"]["sc"]["non_finite"], 1)
+        self.assertEqual(out["detectors"]["sc"]["problems"], [])
+        self.assertEqual(out["detectors"]["z"]["problems"], ["zero"])
+        self.assertEqual(out["detectors"]["f"]["problems"], ["flat"])
+        self.assertEqual(out["detectors"]["sat"]["problems"], ["saturated"])
+        self.assertNotIn("missing", out["detectors"])
+        self.assertEqual(out, run_op("stats", data, keys))
+
+    def test_detector_problems(self):
+        self.assertEqual(detector_problems(np.array([1.0, 2.0, 2.0])), [])
+        self.assertEqual(detector_problems(np.array([1.0, 2.0, 2.0, 2.0])), ["saturated"])
+
+    def test_xas_edge(self):
+        keys = ReduceKeys(signal="sc", norm="i0", x="en_energy")
+        out = run_op("xas_edge", xas_data(), keys)
+        self.assertEqual(out["signal"], "sc/i0")
+        self.assertAlmostEqual(out["edge_jump"], 2.0, delta=0.05)
+        self.assertIn("pre_edge_slope_rel", out)
+        self.assertFalse(out["inverted"])
+        self.assertEqual(out, run_op("xas_edge", xas_data(), keys))
+        self.assertEqual(run_op("xas_edge", xas_data(), ReduceKeys(signal="sc")), {"warning": "missing energy or signal data"})
+        few = run_op("xas_edge", xas_data(n=5), keys)
+        self.assertEqual(few["warning"], "too few points for edge analysis")
+
+    def test_plugin_op_replaces_builtin(self):
+        reduce_ops.cache_clear()
+        try:
+            with unittest.mock.patch.object(importlib.metadata, "entry_points", fake_entry_points({
+                reduce_ops_module.REDUCE_OPS_ENTRY_POINT: [("bl", "test_runtypes:FakeStats")],
+            })):
+                self.assertEqual(run_op("stats", {}, ReduceKeys()), {"fake": True})
+        finally:
+            reduce_ops.cache_clear()
+
+
+class FakeStats(ReduceOp):
+    name = "stats"
+
+    def __call__(self, data, keys, params=None):
+        return {"fake": True}
+
+
+class Xps(RunType):
+    name = "xps"
+
+    def match(self, start, ctx):
+        return 2 if start.get("scantype") == "xps" else 0
+
+
+class SstXas(XasRunType):
+    """Replaces the built-in xas by name."""
+
+
+class AlsoThree(RunType):
+    """Ties with the built-in xas at 3."""
+
+    name = "zz_tie"
+
+    def match(self, start, ctx):
+        return 3 if start.get("scantype") == "xas" else 0
+
+
+class ClassifyTests(unittest.TestCase):
+    def setUp(self):
+        run_types.cache_clear()
+        self.addCleanup(run_types.cache_clear)
+
+    def plugins(self, *entries):
+        return unittest.mock.patch.object(importlib.metadata, "entry_points", fake_entry_points({
+            runtypes.RUN_TYPES_ENTRY_POINT: list(entries)}))
+
+    def test_builtins(self):
+        ctx = RunContext()
+        self.assertEqual(classify(XAS_START, ctx).name, "xas")
+        self.assertEqual(classify({"plan_name": "count"}, ctx).name, "generic")
+        self.assertEqual(classify({"plan_name": "n_xas"}, RunContext(xas_plans={"n_xas": {}})).name, "xas")
+
+    def test_plugin_adds_and_replaces(self):
+        with self.plugins(("a", "test_runtypes:Xps"), ("b", "test_runtypes:SstXas")):
+            self.assertEqual(classify({"scantype": "xps"}, RunContext()).name, "xps")
+            self.assertIsInstance(get_run_type("xas"), SstXas)
+            self.assertEqual(list(run_types()), ["generic", "xps", "xas"])
+
+    def test_tie_goes_to_the_later_type(self):
+        with self.plugins(("a", "test_runtypes:AlsoThree")):
+            self.assertEqual(classify(XAS_START, RunContext()).name, "zz_tie")
+
+    def test_unknown_name_is_generic(self):
+        self.assertIsInstance(get_run_type("nope"), GenericRunType)
+
+    def test_reduce_run(self):
+        reduced = reduce_run(XAS_START, xas_data(), RunContext("sc", "i0"))
+        self.assertEqual(reduced.run_type.name, "xas")
+        self.assertEqual(reduced.labels, {"edge": "C"})
+        self.assertIn("pre_edge_slope", reduced.metrics["xas_edge"])
+        self.assertNotIn("pre_edge_slope", reduced.summary)
+        self.assertEqual(reduced.metrics["run"], {"num_points": None})
+
+
+class ContextTests(unittest.TestCase):
+    def test_plan_info_is_lazy_cached_and_refreshed(self):
+        info = unittest.mock.MagicMock()
+        info.plan_info.return_value = {"c_xas": {}}
+        now = [0.0]
+        ctx = RunContext(info=info, ttl=10, clock=lambda: now[0])
+        info.plan_info.assert_not_called()
+        self.assertEqual(ctx.plan_info("xas"), {"c_xas": {}})
+        ctx.plan_info("xas")
+        self.assertEqual(info.plan_info.call_count, 1)
+        now[0] = 11
+        info.plan_info.side_effect = RuntimeError("redis down")
+        with self.assertLogs("nbs_agents.runtypes.context", "ERROR"):
+            self.assertEqual(ctx.xas_plans, {"c_xas": {}})
+
+    def test_settings(self):
+        ctx = RunContext(config={"xas": {"min_jump_to_noise": 3.0}})
+        self.assertEqual(ctx.settings(XasRunType()), {"min_jump_to_noise": 3.0, "change_fraction": 0.5})
+
+
+class HistoryTests(unittest.TestCase):
+    def test_queries(self):
+        from test_triage import facts
+
+        h = RunHistory(keep=3)
+        for i, (sample, i0) in enumerate([("a", 1.0), ("b", 2.0), ("a", None), ("b", 4.0)]):
+            h.add(facts(f"r{i}", sample=sample, i0=i0))
+        self.assertEqual([f.uid for f in h.recent()], ["r1", "r2", "r3"])
+        self.assertEqual([f.uid for f in h.recent(1)], ["r3"])
+        self.assertEqual(h.last(sample="a").uid, "r2")
+        self.assertIsNone(h.last(sample="c"))
+        self.assertEqual(h.values("stats.detectors.i0.mean"), [2.0, 4.0])
+        self.assertEqual(h.median(("stats", "detectors", "i0", "mean"), 5), 3.0)
+        self.assertIsNone(RunHistory().median("x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

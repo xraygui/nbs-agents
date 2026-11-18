@@ -24,7 +24,7 @@ from typing import Any, Optional
 import numpy as np
 
 from .config import ReduceConfig
-from .metrics import _round, noise_estimate
+from .ops import _round, noise_estimate
 from .runs import ReduceError, Run
 
 NORM_ROLE = "intensity_detector"

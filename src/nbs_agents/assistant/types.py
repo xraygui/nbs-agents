@@ -9,86 +9,12 @@ asks the harness to do. Nothing here does any I/O.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, Optional, Union
+from typing import Any, Optional, Union
+
+from nbs_agents.runtypes.facts import Finding, RunFacts  # noqa: F401  (they live with the run types)
 
 # The keys of an event dict that are Event fields; every other key is payload.
 EVENT_KEYS = ("kind", "text", "t", "run_uids", "source")
-
-
-@dataclass(frozen=True)
-class RunFacts:
-    """
-    What the assistant knows about one finished run.
-
-    Attributes
-    ----------
-    uid : str
-        The run's start uid.
-    scan_id : int or None
-        The run's scan id.
-    plan : str or None
-        The plan name.
-    status : str or None
-        The stop document's exit status.
-    reason : str or None
-        The stop document's reason, if any.
-    t : float
-        When the run stopped (epoch seconds).
-    agent_uid : str or None
-        The driver session that queued the run, if any.
-    driver_run : bool
-        True when a driver agent queued the run.
-    sample : str or None
-        The sample name.
-    run_type : str, optional
-        The registered run type that reduced the run.
-    labels : dict of str to str, optional
-        Short descriptive values, such as the edge.
-    metrics : dict of str to Any, optional
-        The run type's metrics, such as the edge jump.
-    data_keys : tuple of str, optional
-        The run's data keys.
-    points : int, optional
-        Number of events.
-    """
-
-    uid: str
-    scan_id: Optional[int]
-    plan: Optional[str]
-    status: Optional[str]
-    reason: Optional[str]
-    t: float
-    agent_uid: Optional[str]
-    driver_run: bool
-    sample: Optional[str]
-    run_type: str = "generic"
-    labels: dict[str, str] = field(default_factory=dict)
-    metrics: dict[str, Any] = field(default_factory=dict)
-    data_keys: tuple[str, ...] = ()
-    points: int = 0
-
-
-@dataclass(frozen=True)
-class Finding:
-    """
-    One thing a check found in one or more runs.
-
-    Attributes
-    ----------
-    severity : {"alert", "flag", "info"}
-        How loudly to report it.
-    code : str
-        Stable identifier, ``RUNTYPE.NAME`` (for example ``generic.non_finite``).
-    text : str
-        One line for people.
-    run_uids : tuple of str, optional
-        The runs it is about.
-    """
-
-    severity: Literal["alert", "flag", "info"]
-    code: str
-    text: str
-    run_uids: tuple[str, ...] = ()
 
 
 @dataclass
