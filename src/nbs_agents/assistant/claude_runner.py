@@ -10,7 +10,7 @@ the read-only beamline assistant if ``[assistant] enabled = true``.
 import dataclasses
 import logging
 
-from .agent import AssistantAgent
+from .harness import Assistant as AssistantAgent
 from nbs_agents.catalog import ZMQCatalog
 from ..cli.config import AssistantConfig, CliConfig
 from ..cli.core import Beamline

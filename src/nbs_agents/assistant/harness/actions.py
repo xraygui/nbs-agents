@@ -11,7 +11,7 @@ from typing import Any
 from nbs_agents.agentlog import ASSISTANT_POST_KINDS
 from nbs_agents.tiles import TileStore
 
-from .types import Emit, Event, Note, NotebookEntry, Post, Reply, State, Tag, Tile
+from ..types import Emit, Event, Note, NotebookEntry, Post, Reply, State, Tag, Tile
 
 LOGGER = logging.getLogger(__name__)
 

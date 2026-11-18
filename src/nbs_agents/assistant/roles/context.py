@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from ..drivers import driver_queue, driver_record
+from ..harness.drivers import driver_queue, driver_record
 from ..workdir import read_notebook
 
 LOGGER = logging.getLogger(__name__)

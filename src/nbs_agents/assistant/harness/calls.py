@@ -14,9 +14,9 @@ from typing import Any, Callable, Optional
 
 from nbs_agents.agentlog import ASSISTANT_POST_KINDS
 
-from .timing import served_model_file
-from .types import CallResult, CallSpec, Event
-from .workdir import final_result
+from ..timing import served_model_file
+from ..types import CallResult, CallSpec, Event
+from ..workdir import final_result
 
 LOGGER = logging.getLogger(__name__)
 

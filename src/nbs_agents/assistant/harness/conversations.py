@@ -18,7 +18,7 @@ from nbs_agents.threads import unseen
 
 from . import actions
 from .calls import Call
-from .types import CallResult, NotebookEntry, SessionSpec
+from ..types import CallResult, NotebookEntry, SessionSpec
 
 LOGGER = logging.getLogger(__name__)
 

@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.assistant.agent import AssistantAgent
-from nbs_agents.assistant.calls import Calls, call_args
+from nbs_agents.assistant.harness.calls import Calls, call_args
 from nbs_agents.assistant.types import CallSpec, SessionSpec
 from nbs_agents.cli.config import AssistantConfig
 from nbs_agents.threads import ThreadStore
