@@ -100,7 +100,7 @@ def init(out=print, tiled_uri=None, tiled_path=None, refresh_assistant=False,
     prog : str, optional
         The program to name in the closing message.
     """
-    from .agent import prepare_workdir
+    from .workdir import prepare_workdir
     from .auth import ensure_token
 
     status = core.init(out, tiled_uri=tiled_uri, tiled_path=tiled_path, extra_settings=settings, extra_tables=tables)

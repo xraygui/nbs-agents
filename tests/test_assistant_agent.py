@@ -17,10 +17,10 @@ from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.assistant.agent import (
     AssistantAgent,
     Triage,
-    prepare_workdir,
     run_facts,
     run_line,
 )
+from nbs_agents.assistant.workdir import prepare_workdir
 from nbs_agents.catalog import ZMQRun
 from nbs_agents.cli.config import AssistantConfig
 from nbs_agents.cli.core import writer_refs

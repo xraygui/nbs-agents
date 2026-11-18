@@ -68,7 +68,7 @@ def test_check_adds_gateway_and_claude_rows(nbs_agents_home, monkeypatch):
 
 
 def test_init_drops_the_old_skill_link(nbs_agents_home, tmp_path):
-    from nbs_agents.assistant.agent import SKILL_DIR
+    from nbs_agents.assistant.workdir import SKILL_DIR
 
     link = paths().assistant / ".claude" / "skills" / SKILL_DIR.name
     link.parent.mkdir(parents=True)
