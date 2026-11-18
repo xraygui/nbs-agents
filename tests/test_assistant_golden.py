@@ -22,6 +22,7 @@ from nbs_agents.assistant.attachments import AttachmentStore
 from nbs_agents.cli.config import AssistantConfig, CliConfig, read_roles
 from nbs_agents.cli.core import Beamline
 from nbs_agents.directives import DirectiveStore, decide_directive, parse_expiry
+from nbs_agents.threads import ThreadStore
 from nbs_agents.tiles import TileStore
 
 from test_assistant_agent import Clock, xas_run
@@ -319,6 +320,59 @@ class DirectiveCheckinGoldenTests(GoldenCase):
         self.finish_all()
         self.check("directive_checkin_calls", self.calls())
         self.check("directive_checkin_records", self.records("manager", "integrity"))
+
+
+class FailureGoldenTests(GoldenCase):
+    """Calls that time out, thread sessions that cannot resume, and a call that cannot start."""
+
+    def thread(self, thread_id):
+        thread = ThreadStore.for_agent_log(self.log).get(thread_id) or {}
+        return {k: thread.get(k) for k in ("status", "seen", "started", "calling", "summary")} | {
+            "messages": [{k: v for k, v in m.items() if k not in ("t", "ts")} for m in thread.get("messages") or []]}
+
+    def test_failures(self):
+        self.make()
+        main = assistant_uid(self.clock.t)
+        chat = self.launchers["manager"]
+        self.clock.t += 60
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("r2", 2, sample="s2"))
+        # The group summary call times out
+        self.clock.t += self.config.call_timeout_s + 1
+        self.agent.tick()
+        terminated = list(chat.terminated)
+        chat.finish(1)
+        # A thread: answered, then a follow-up whose session cannot resume, retried in a new session
+        self.log.message(main, "is s2 ok?", source="gui")
+        self.agent.tick()
+        thread_id = chat.calls[-1]["uid"]
+        chat.finish(0, reply="s2 looks fine")
+        ThreadStore.for_agent_log(self.log).ask(thread_id, "and s1?", "jamie")
+        self.agent.tick()
+        chat.finish(1, error="No conversation found with session ID: x")
+        chat.finish(0, reply="s1 too")
+        # A follow-up whose call times out
+        ThreadStore.for_agent_log(self.log).ask(thread_id, "anything else?", "jamie")
+        self.agent.tick()
+        self.clock.t += self.config.call_timeout_s + 1
+        self.agent.tick()
+        terminated += [t for t in chat.terminated if t not in terminated]
+        chat.finish(1)
+        self.finish_all()
+        while self.agent.thread_calls:
+            chat.finish(1)
+        # A call that cannot start
+        launch = chat.launch
+        chat.launch = lambda *a, **k: (_ for _ in ()).throw(OSError("no claude-beamline"))
+        self.clock.t += 60
+        self.agent.on_run_stop(xas_run("r3", 3, sample="s3"))
+        chat.launch = launch
+        self.clock.t += 5
+        self.agent.tick()
+        self.finish_all()
+        self.check("failure_calls", self.calls())
+        self.check("failure_records", self.records("manager") | {"terminated": terminated,
+                                                                  "thread": self.thread(thread_id)})
 
 
 if __name__ == "__main__":
