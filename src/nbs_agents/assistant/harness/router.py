@@ -23,6 +23,7 @@ from ..types import CallResult, CallSpec, Event, Reply
 from ..workdir import last_reply
 from . import actions
 from .calls import Call
+from .guard import guarded
 from .records import RoleRecord
 
 LOGGER = logging.getLogger(__name__)
@@ -52,8 +53,8 @@ class RoleCall:
         Entries in the record before it.
     events : list of Event
         Its events.
-    spec : CallSpec
-        What the role asked for.
+    spec : CallSpec or None
+        What the role asked for (None while it is being planned).
     impl : Role
         The role class that planned it (and gets ``on_call_done``).
     requests : list of dict
@@ -77,7 +78,7 @@ class RoleCall:
     reasons: list[str]
     log_len: int
     events: list[Event]
-    spec: CallSpec
+    spec: Optional[CallSpec]
     impl: Any
     requests: list[dict[str, Any]] = field(default_factory=list)
     digest: Optional[dict[str, Any]] = None
@@ -245,32 +246,30 @@ class Router:
     # ------------------------------------------------------------------- calls
 
     def dispatch(self) -> None:
-        """Start a call for every role that has events waiting and none running."""
+        """Start a call for every role that has events waiting and none running (outside the lock)."""
+        self.a.after(self._dispatch)
+
+    def _dispatch(self) -> None:
         for slot in self.slots.values():
             self.dispatch_slot(slot)
 
     def dispatch_slot(self, slot: RoleSlot) -> None:
+        """
+        Start a role's next call: take its batch under the lock (the slot is
+        then busy), plan and launch it outside, record it, and only then let
+        its exit be handled.
+        """
         a = self.a
-        if slot.call is not None or not slot.pending or not a.active:
+        with a.locked():
+            batch = self._take_batch(slot)
+        if batch is None:
             return
-        if slot.launch_failed_t is not None and a.clock() - slot.launch_failed_t < a.config.poll_s:
-            return
-        if a.calls.launcher is None:
-            if any(e.kind in URGENT_EVENTS for e in slot.pending):
-                LOGGER.warning("Assistant %s has events but no launcher: %s", slot.name, [e.text for e in slot.pending])
-            slot.pending.clear()
-            return
-        # A re-check runs on its own, so its call sees nothing but the post's events
-        recheck = next((e for e in slot.pending if e.kind == "recheck"), None)
-        if recheck is not None:
-            events = [recheck]
-            slot.pending.remove(recheck)
-        else:
-            events, slot.pending = slot.pending, []
-        # A batch with a digest is the driver manager's to write
-        impl = slot.managers["driver"] if slot.chat and any(e.kind == "digest" for e in events) else slot.impl
-        spec = impl.plan_call(events)
+        call, recheck = batch
+        events = call.events
+        spec = call.impl.plan_call(events)
         if spec is None:
+            with a.locked():
+                slot.call = None
             return
         digest = spec.keep.get("digest")
         record = a.agent_log.get(slot.uid) or {}
@@ -280,45 +279,80 @@ class Router:
             "NBS_RECHECK_OF": repr(recheck.payload["post"]["t"]) if recheck is not None else "",
         }
         driver = f"assistant-call-{n}" if slot.chat else f"assistant-{slot.name}-call-{n}"
-        log_len = len(record.get("log") or [])
-        try:
+        call.n, call.spec, call.model, call.log_len = n, spec, spec.model, len(record.get("log") or [])
+        call.digest = digest and {"marks": digest["marks"], "ended": digest["ended"]}
+        with guarded("Could not start an assistant %s call", slot.name) as g:
             started = a.calls.start(
                 f"{slot.name}:{n}", slot.uid, driver, spec, slot.cli_role, slot.role.workdir, owner=self.call_done,
-                env=env, events=events, log_len=log_len, info={"n": n, "role": slot.name},
+                env=env, events=events, log_len=call.log_len, info={"n": n, "role": slot.name}, hold=True,
             )
-        except Exception as exc:
-            tries = max(e.payload.get("launch_failures", 0) for e in events) + 1
-            if tries < LAUNCH_TRIES:
-                # Back to the front of the queue, for the next tick
-                LOGGER.exception("Could not start an assistant %s call (try %s of %s); its events wait",
-                                 slot.name, tries, LAUNCH_TRIES)
-                for event in events:
-                    event.payload["launch_failures"] = tries
-                slot.pending[:0] = events
-                slot.launch_failed_t = a.clock()
-                return
-            LOGGER.exception("Could not start an assistant %s call; its events are dropped", slot.name)
-            a.records.log(slot, "error", f"could not start a call: {exc}")
+        if g.failed:
+            with a.locked():
+                self._launch_failed(slot, events, g.error)
             return
-        slot.launch_failed_t = None
+        call.id, call.pid, call.log_path, call.t = started.id, started.pid, started.log_path, a.clock()
+        with a.locked():
+            slot.launch_failed_t = None
+        a.records.call_started(slot, call, record, recheck)
+        started.ready.set()
+        LOGGER.info("Assistant %s call %s (%s, %s): %s", slot.name, n, spec.model, started.pid, call.reasons)
+
+    def _take_batch(self, slot: RoleSlot) -> Optional[tuple]:
+        """Under the lock: the role's next batch, with the slot marked busy; None if it has none to run."""
+        a = self.a
+        if slot.call is not None or not slot.pending or not a.active:
+            return None
+        if slot.launch_failed_t is not None and a.clock() - slot.launch_failed_t < a.config.poll_s:
+            return None
+        if a.calls.launcher is None:
+            if any(e.kind in URGENT_EVENTS for e in slot.pending):
+                LOGGER.warning("Assistant %s has events but no launcher: %s", slot.name, [e.text for e in slot.pending])
+            slot.pending.clear()
+            return None
+        # A re-check runs on its own, so its call sees nothing but the post's events
+        recheck = next((e for e in slot.pending if e.kind == "recheck"), None)
+        if recheck is not None:
+            events = [recheck]
+            slot.pending.remove(recheck)
+        else:
+            events, slot.pending = slot.pending, []
+        # A batch with a digest is the driver manager's to write
+        impl = slot.managers["driver"] if slot.chat and any(e.kind == "digest" for e in events) else slot.impl
         slot.call = RoleCall(
-            n=n, uid=slot.uid, t=a.clock(), model=spec.model, reasons=sorted({e.kind for e in events}),
-            log_len=log_len, events=events, spec=spec, impl=impl,
+            n=0, uid=slot.uid, t=a.clock(), model="", reasons=sorted({e.kind for e in events}), log_len=0,
+            events=events, spec=None, impl=impl,
             requests=[e.payload["request"] for e in events if e.payload.get("request")],
-            digest=digest and {"marks": digest["marks"], "ended": digest["ended"]},
-            id=started.id, pid=started.pid, log_path=started.log_path,
         )
-        a.records.call_started(slot, slot.call, record, recheck)
-        LOGGER.info("Assistant %s call %s (%s, %s): %s", slot.name, n, spec.model, started.pid, slot.call.reasons)
+        return slot.call, recheck
+
+    def _launch_failed(self, slot: RoleSlot, events: list[Event], exc: Optional[BaseException]) -> None:
+        """Under the lock: put the events back for the next tick, or drop them after ``LAUNCH_TRIES``."""
+        slot.call = None
+        tries = max(e.payload.get("launch_failures", 0) for e in events) + 1
+        if tries < LAUNCH_TRIES:
+            # Back to the front of the queue, for the next tick
+            LOGGER.warning("Assistant %s call not started (try %s of %s); its events wait", slot.name, tries, LAUNCH_TRIES)
+            for event in events:
+                event.payload["launch_failures"] = tries
+            slot.pending[:0] = events
+            slot.launch_failed_t = self.a.clock()
+            return
+        LOGGER.warning("Assistant %s call not started %s times; its events are dropped", slot.name, tries)
+        self.a.records.log(slot, "error", f"could not start a call: {exc}")
 
     def call_done(self, running: Call, result: CallResult) -> None:
-        """A role's call ended: record it, pass on its answers and let the role act on it."""
-        a = self.a
+        """A role's call ended (under the lock): free its slot; the rest happens outside the lock."""
         slot = self.slots[running.info["role"]]
-        returncode, log_path = result.returncode, result.log_path
         call, slot.call = slot.call, None
         if call is not None:
             call.timed_out = running.timed_out
+        self.a.after(self._call_ended, slot, call, result)
+
+    def _call_ended(self, slot: RoleSlot, call: Optional[RoleCall], result: CallResult) -> None:
+        """Record a call that ended, pass on its answers and let the role act on it."""
+        a = self.a
+        returncode, log_path = result.returncode, result.log_path
+        if call is not None:
             a.records.call_ended(call, returncode, result.served_model)
             if not slot.chat:
                 a.records.save_notebook(slot)
@@ -331,8 +365,9 @@ class Router:
                 a.records.check_answered(slot, call, log_path)
             elif "recheck" in call.reasons:
                 a.records.check_answered(slot, call, log_path, ASSISTANT_POST_KINDS, "its re-check")
-            for action in call.impl.on_call_done(result):
-                actions.execute(a, slot, action)
+            with a.locked():
+                for action in call.impl.on_call_done(result):
+                    actions.execute(a, slot, action)
         self.dispatch()
         if call is not None and any(r.get("thread") for r in call.requests):
             a.conversations.check()
@@ -340,11 +375,9 @@ class Router:
 
     def forward_replies(self, slot: RoleSlot, call: RoleCall, log_path: str) -> None:
         """Pass a headless role's answers to requests back to whoever asked, as ``Reply`` actions."""
-        try:
+        posts: list[dict[str, Any]] = []
+        with guarded("Could not read the %s role's record after call %s", slot.name, call.n):
             posts = self.a.records.new_posts(call)
-        except Exception:
-            LOGGER.exception("Could not read the %s role's record after call %s", slot.name, call.n)
-            posts = []
         text = "\n\n".join(p["text"] for p in posts if p.get("text"))
         if not text:
             text = f"the {slot.name} role ended without answering; see {log_path}"

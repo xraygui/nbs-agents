@@ -26,6 +26,7 @@ from . import actions
 from .calls import Calls
 from .conversations import Conversations
 from .drivers import Drivers
+from .guard import guarded
 from .intake import Intake, Triage
 from .records import Records
 from .router import RoleSlot, Router
@@ -99,6 +100,8 @@ class Assistant:
         self._active = True
         self.started_t = clock()
         self._lock = threading.RLock()
+        # Per thread: how deep in ``locked`` it is, and the work it left for after
+        self._local = threading.local()
         self._thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self.run_context = RunContext(signal, norm, reference=reference,
@@ -108,7 +111,7 @@ class Assistant:
         self.router = Router(self, config.resolved_roles().values())
         self.records = Records(self)
         # Every Claude call, role calls and thread conversations alike
-        self.calls = Calls(launcher, agent_log, clock, config.call_timeout_s, self._lock)
+        self.calls = Calls(launcher, agent_log, clock, config.call_timeout_s, self.locked)
         self.threads = ThreadStore.for_agent_log(agent_log)
         self.conversations = Conversations(self)
         self.intake = Intake(self)
@@ -178,26 +181,58 @@ class Assistant:
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
-        """Hold the assistant's lock (see ``nbs_agents.assistant.harness``)."""
+        """
+        Hold the assistant's lock (see ``nbs_agents.assistant.harness``).
+        Work handed to ``after`` meanwhile runs, in order, once this thread's
+        outermost ``locked`` block has released the lock.
+        """
+        local = self._local
         with self._lock:
-            yield
+            depth = getattr(local, "depth", 0)
+            local.depth = depth + 1
+            try:
+                yield
+            finally:
+                local.depth = depth
+        if depth == 0:
+            self._flush()
+
+    def after(self, fn: Any, *args: Any, **kwargs: Any) -> None:
+        """
+        Run ``fn(*args, **kwargs)`` outside the lock: now if this thread does
+        not hold it, else once its outermost ``locked`` block ends. Writes
+        (records, tiles, threads), launches and slow reads go through here.
+        """
+        local = self._local
+        if getattr(local, "depth", 0) == 0:
+            fn(*args, **kwargs)
+            return
+        if not hasattr(local, "outbox"):
+            local.outbox = []
+        local.outbox.append((fn, args, kwargs))
+
+    def _flush(self) -> None:
+        box = getattr(self._local, "outbox", None)
+        while box:
+            fn, args, kwargs = box.pop(0)
+            with guarded("Assistant work %s failed", getattr(fn, "__qualname__", fn)):
+                fn(*args, **kwargs)
 
     # ------------------------------------------------------------- the record
 
     def log(self, kind: str, text: str, **refs: Any) -> None:
-        """An entry in the chat role's (the assistant's) record."""
+        """An entry in the chat role's (the assistant's) record, written outside the lock."""
         LOGGER.info("[%s %s] %s: %s", self.agent_name, self.agent_uid[:8], kind, text)
-        try:
-            self.agent_log.append(self.agent_uid, kind, text, source=self.agent_name, **refs)
-        except Exception:
-            LOGGER.exception("Failed to write agent log for %s", self.agent_uid)
+        self.after(self._append, self.agent_uid, kind, text, refs)
+
+    def _append(self, uid: str, kind: str, text: str, refs: dict[str, Any]) -> None:
+        with guarded("Failed to write agent log for %s", uid):
+            self.agent_log.append(uid, kind, text, source=self.agent_name, **refs)
 
     def set_status(self, status: str, **fields: Any) -> None:
         """Set the assistant's record's status."""
-        try:
+        with guarded("Failed to set agent status for %s", self.agent_uid):
             self.agent_log.set_status(self.agent_uid, status, **fields)
-        except Exception:
-            LOGGER.exception("Failed to set agent status for %s", self.agent_uid)
 
     def open_log(self) -> None:
         """Create today's records if needed and mark every role as watching."""
@@ -208,10 +243,8 @@ class Assistant:
     def start(self) -> None:
         """Prepare the workdirs, open today's records and start the timer thread."""
         for slot in self.roles.values():
-            try:
+            with guarded("Could not prepare the %s role's workdir %s", slot.name, slot.role.workdir):
                 prepare_workdir(slot.role.workdir, cli_role=slot.cli_role)
-            except Exception:
-                LOGGER.exception("Could not prepare the %s role's workdir %s", slot.name, slot.role.workdir)
         self.open_log()
         self.conversations.reset()
         self._thread = threading.Thread(target=self._loop, name="assistant", daemon=True)
@@ -228,10 +261,8 @@ class Assistant:
         self.calls.terminate_all(first=lambda call: call.uid in self.conversations.running)
         for slot in self.roles.values():
             if not slot.chat:
-                try:
+                with guarded("Could not mark the %s role stopped", slot.name):
                     self.agent_log.set_status(slot.uid, "stopped", close_reason=reason)
-                except Exception:
-                    LOGGER.exception("Could not mark the %s role stopped", slot.name)
         self.set_status("stopped", close_reason=reason)
         self._active = False
 
@@ -241,10 +272,8 @@ class Assistant:
 
     def _loop(self) -> None:
         while not self._stop_event.wait(self.config.poll_s):
-            try:
+            with guarded("Assistant tick failed"):
                 self.tick()
-            except Exception:
-                LOGGER.exception("Assistant tick failed")
 
     def tick(self) -> None:
         """
@@ -255,15 +284,20 @@ class Assistant:
         """
         with self.locked():
             self.records.roll_day()
-            self.intake.check_operator()
-            self.intake.check_requests()
-            self.intake.check_idle()
+        # The reads, outside the lock
+        messages, record = self.intake.read_operator()
+        requests = self.intake.read_requests()
+        manager_state = self.intake.read_manager_state()
+        with self.locked():
+            self.intake.check_operator(messages, record)
+            self.intake.check_requests(requests)
+            self.intake.check_idle(manager_state)
             for impl in self.router.impls():
                 slot = self.roles[impl.name]
                 for item in impl.on_tick(self.clock()):
                     actions.execute(self, slot, item)
-            self._check_directives()
-            self.calls.check_timeouts()
+            self.after(self._check_directives)
+            self.after(self.calls.check_timeouts)
             self.router.dispatch()
             self.conversations.check()
             self.records.beat()
@@ -307,10 +341,11 @@ class Assistant:
 
     def _drivers_changed(self) -> None:
         self.triage.drivers = set(self.drivers)
-        try:
-            self.agent_log.update(self.chat.uid, **self.driver_state())
-        except Exception:
-            LOGGER.exception("Could not record the driver sessions in the assistant record")
+        self.after(self._record_drivers, self.chat.uid, self.driver_state())
+
+    def _record_drivers(self, uid: str, state: dict[str, Any]) -> None:
+        with guarded("Could not record the driver sessions in the assistant record"):
+            self.agent_log.update(uid, **state)
 
     # ------------------------------------------------------------- directives
 
@@ -319,33 +354,27 @@ class Assistant:
         now = self.clock()
         if now - self._proposal_t > STATUS_REFRESH_S:
             self._proposal_t = now
-            try:
+            self._proposal = None
+            with guarded("Could not read the beamline's proposal"):
                 self._proposal = (self.beamline.info.metadata(["proposal"]) or {}).get("proposal")
-            except Exception:
-                self._proposal = None
         return self._proposal
 
     def _check_directives(self) -> None:
         """End the active directives whose time ran out or whose beamtime ended."""
-        try:
+        with guarded("Could not read the directives") as g:
             active = self.directives.listing(statuses=("active",))
-        except Exception:
-            LOGGER.exception("Could not read the directives")
-            return
-        if not active:
+        if g.failed or not active:
             return
         proposal = self._current_proposal()
         for directive in active:
             why = expired(directive, self.clock(), proposal)
             if why is None:
                 continue
-            try:
+            with guarded("Could not end directive %s", directive["id"]):
                 directive = self.directives.end(directive["id"], "expired", why, t=self.clock())
                 log_directive(self.agent_log, directive, f"directive {directive['id']} for {directive['role']} "
                               f"expired: {why}. It was: {directive['text']}", source="runner", role_record=True,
                               chat_role=self.chat.name)
-            except Exception:
-                LOGGER.exception("Could not end directive %s", directive["id"])
 
     def directive_lines(self, role: RoleSlot) -> list[str]:
         """
@@ -355,18 +384,15 @@ class Assistant:
         """
         if not role.impl.takes_directives:
             return []  # e.g. the plotter: it follows fixed rules and plot settings, not directives
-        try:
+        with guarded("Could not read the %s role's directives", role.name) as g:
             active = self.directives.active(role.name)
-        except Exception:
-            LOGGER.exception("Could not read the %s role's directives", role.name)
+        if g.failed:
             return []
         text = directives_text(active)
-        try:
+        with guarded("Could not write the %s role's directives.md", role.name):
             path = Path(role.role.workdir).expanduser()
             path.mkdir(parents=True, exist_ok=True)
             (path / "directives.md").write_text(text + "\n")
-        except OSError:
-            LOGGER.exception("Could not write the %s role's directives.md", role.name)
         if not active:
             return []
         return ["", "## Directives (a person confirmed these; follow them until they expire)", text]

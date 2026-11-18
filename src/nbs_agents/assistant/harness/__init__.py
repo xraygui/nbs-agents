@@ -31,17 +31,34 @@ actions
     notes, state, notebook entries).
 drivers
     The open driver sessions and facts about them.
+guard
+    ``guarded(what)``: log a failure and carry on, for work that must not
+    stop the assistant.
 
 The lock
 --------
 One lock (``Assistant.locked``) guards the harness's tables: the role slots
 (their queues and running calls), the call table, the driver table, the
-running thread calls and triage's current group. Role classes are called
-under it (``accept``, ``on_tick``, ``plan_call``, ``on_call_done``), so they
-need no lock of their own; a role's own thread reaches the harness only
-through ``RoleContext.emit``, which takes it. Slow reads come before taking
-it: a finished run's data and reduction, the beam map. Writes made under it
-(records, tiles, threads, launches) are ordered as they are made.
+running thread calls and triage's current group. It is never held across
+slow I/O:
+
+- Reads come first, outside it: a finished run's data and reduction, the
+  beam map, the QueueServer's state, the operator messages and requests
+  taken from the records, the threads to answer.
+- Code under it hands every write (records, tiles, threads, notebooks), every
+  launch and every prompt to ``Assistant.after``; that work runs in order,
+  outside the lock, as soon as the thread's outermost ``locked`` block ends.
+- ``dispatch`` takes a role's batch under the lock (the slot is then busy),
+  plans the call and launches it outside, records it, and only then lets
+  the call's exit be handled; an exit reads the call's result outside the
+  lock and takes it only to free the slot.
+- Role classes are called under it for ``accept``, ``on_tick`` and
+  ``on_call_done``, so they need no lock of their own; ``plan_call`` runs
+  outside it. A role's own thread reaches the harness only through
+  ``RoleContext.emit``, which takes it.
+- Small reads of the agent log that decide what to queue (a role's record
+  for the hourly check-in, a driver's record for a digest, the plotter's
+  plot settings) may happen under it.
 """
 
 from .assistant import Assistant  # noqa: F401

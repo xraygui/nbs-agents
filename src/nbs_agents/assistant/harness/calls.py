@@ -9,6 +9,7 @@ builds a ``CallResult`` and hands it to the call's owner.
 """
 
 import logging
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -17,8 +18,12 @@ from nbs_agents.agentlog import ASSISTANT_POST_KINDS
 from ..timing import served_model_file
 from ..types import CallResult, CallSpec, Event
 from ..workdir import final_result
+from .guard import guarded
 
 LOGGER = logging.getLogger(__name__)
+
+# Most seconds a call's exit waits for its starter to record it
+READY_WAIT_S = 30.0
 
 
 @dataclass
@@ -51,6 +56,8 @@ class Call:
         The child's process id.
     log_path : str
         Its stream-json log.
+    ready : threading.Event
+        Set once its starter has recorded it; its exit waits for that.
     """
 
     id: str
@@ -64,6 +71,7 @@ class Call:
     timed_out: bool = False
     pid: Optional[int] = None
     log_path: str = ""
+    ready: threading.Event = field(default_factory=threading.Event)
 
 
 def call_args(spec: CallSpec) -> list[str]:
@@ -90,8 +98,10 @@ class Calls:
         Time source.
     timeout_s : float
         Seconds before a call is stopped.
-    lock : threading.RLock
-        The assistant's lock, held while an owner handles a call's exit.
+    lock : threading.RLock or callable
+        The assistant's lock, or a callable returning a context manager that
+        holds it (``Assistant.locked``): held while an owner handles a call's
+        exit, and only then.
     """
 
     def __init__(self, launcher: Any, agent_log: Any, clock: Callable[[], float], timeout_s: float, lock: Any) -> None:
@@ -99,7 +109,7 @@ class Calls:
         self.agent_log = agent_log
         self.clock = clock
         self.timeout_s = timeout_s
-        self.lock = lock
+        self._locked = lock if callable(lock) and not hasattr(lock, "acquire") else (lambda: lock)
         self.running: dict[str, Call] = {}
         # The launcher knows each child by its uid: uid -> call id
         self._launches: dict[str, str] = {}
@@ -109,7 +119,7 @@ class Calls:
     def start(self, call_id: str, uid: str, driver: str, spec: CallSpec, cli_role: str, workdir: str,
               owner: Callable[[Call, CallResult], None], env: Optional[dict[str, str]] = None,
               events: Optional[list[Event]] = None, log_len: Optional[int] = None,
-              info: Optional[dict[str, Any]] = None) -> Call:
+              info: Optional[dict[str, Any]] = None, hold: bool = False) -> Call:
         """
         Start a call.
 
@@ -137,6 +147,9 @@ class Calls:
             Entries in the ``uid`` record now, to find its posts later.
         info : dict, optional
             The owner's bookkeeping, kept on the call.
+        hold : bool, optional
+            Make the call's exit wait until the starter sets ``call.ready``,
+            once it has recorded the call.
 
         Returns
         -------
@@ -159,22 +172,28 @@ class Calls:
                                         log_name=call_id.replace(":", "-"), workdir=workdir)
         call = Call(call_id, uid, spec, self.clock(), owner, list(events or []), log_len, dict(info or {}),
                     pid=launched.pid, log_path=launched.log_path)
-        self.running[call_id] = call
-        self._launches[uid] = call_id
+        if not hold:
+            call.ready.set()
+        with self._locked():
+            self.running[call_id] = call
+            self._launches[uid] = call_id
         return call
 
     def check_timeouts(self) -> None:
-        """Stop every call that ran longer than ``timeout_s``."""
+        """Stop every call that ran longer than ``timeout_s`` (the signals are sent outside the lock)."""
         now = self.clock()
-        for call in list(self.running.values()):
-            if now - call.t > self.timeout_s and not call.timed_out:
+        with self._locked():
+            due = [c for c in self.running.values() if now - c.t > self.timeout_s and not c.timed_out]
+            for call in due:
                 call.timed_out = True
-                LOGGER.warning("Assistant call %s timed out; stopping it", call.id)
-                self.launcher.terminate(call.uid)
+        for call in due:
+            LOGGER.warning("Assistant call %s timed out; stopping it", call.id)
+            self.launcher.terminate(call.uid)
 
     def terminate_all(self, first: Optional[Callable[[Call], bool]] = None) -> None:
         """Stop every running call (those ``first`` is true for first)."""
-        calls = list(self.running.values())
+        with self._locked():
+            calls = list(self.running.values())
         if first is not None:
             calls.sort(key=lambda c: not first(c))
         for call in calls:
@@ -187,11 +206,9 @@ class Calls:
         failed = bool(final.get("is_error"))
         posts: list[dict[str, Any]] = []
         if call.log_len is not None:
-            try:
+            with guarded("Could not read the posts of call %s", call.id):
                 entries = (self.agent_log.get(call.uid) or {}).get("log") or []
                 posts = [e for e in entries[call.log_len:] if e.get("kind") in ASSISTANT_POST_KINDS]
-            except Exception:
-                LOGGER.exception("Could not read the posts of call %s", call.id)
         return CallResult(
             spec=call.spec, events=list(call.events), returncode=returncode,
             timed_out=call.timed_out, log_path=log_path, served_model=served, posts=posts,
@@ -200,11 +217,15 @@ class Calls:
         )
 
     def _on_exit(self, launched: Any, returncode: int) -> None:
-        with self.lock:
+        with self._locked():
             call_id = self._launches.pop(getattr(launched, "agent_uid", None), None)
             call = self.running.pop(call_id, None) if call_id is not None else None
-            if call is None:
-                LOGGER.warning("A Claude call for %s ended that no assistant call knows", getattr(launched, "agent_uid", "?"))
-                return
-            result = self.result(call, launched.log_path, returncode)
+        if call is None:
+            LOGGER.warning("A Claude call for %s ended that no assistant call knows", getattr(launched, "agent_uid", "?"))
+            return
+        # Its starter may still be recording it (on another thread)
+        if not call.ready.wait(READY_WAIT_S):
+            LOGGER.warning("Call %s ended before it was recorded", call.id)
+        result = self.result(call, launched.log_path, returncode)
+        with self._locked():
             call.owner(call, result)

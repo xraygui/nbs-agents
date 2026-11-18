@@ -20,6 +20,7 @@ from nbs_agents.runtypes.base import run_line
 from ..roles.manager import describe_group
 from ..roles.plotter import series_key
 from ..types import Event
+from .guard import guarded
 
 LOGGER = logging.getLogger(__name__)
 
@@ -266,12 +267,17 @@ class Intake:
         else:
             a.router.add_event("group_end", text, uids, runs=runs)
 
-    def check_idle(self) -> None:
-        """End the current group when the queue goes idle."""
-        a = self.a
+    def read_manager_state(self) -> Any:
+        """The QueueServer manager's state (outside the lock); ``False`` when it cannot be read."""
         try:
-            state = (a.beamline.manager.status() or {}).get("manager_state")
+            return (self.a.beamline.manager.status() or {}).get("manager_state")
         except Exception:
+            return False
+
+    def check_idle(self, state: Any) -> None:
+        """End the current group when the queue went idle (``state`` from ``read_manager_state``)."""
+        a = self.a
+        if state is False:
             return
         previous, self._manager_state = self._manager_state, state
         if state == "idle" and previous not in (None, "idle"):
@@ -281,20 +287,32 @@ class Intake:
 
     # ---------------------------------------------------------------- messages
 
-    def check_operator(self) -> None:
-        """Questions and re-checks written into the chat role's record."""
+    def read_operator(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """
+        Take the operator messages from the chat role's record (outside the
+        lock), with the record itself when a re-check needs its posts.
+        """
+        a = self.a
+        uid = a.router.chat.uid
+        with guarded("Could not read operator messages for the assistant") as g:
+            messages = a.agent_log.take_operator_messages(uid)
+        if g.failed:
+            return [], {}
+        record: dict[str, Any] = {}
+        if any(isinstance(m.get("recheck"), dict) for m in messages):
+            with guarded("Could not read the assistant record for a re-check"):
+                record = a.agent_log.get(uid) or {}
+        return messages, record
+
+    def check_operator(self, messages: list[dict[str, Any]], record: dict[str, Any]) -> None:
+        """Questions and re-checks written into the chat role's record (from ``read_operator``)."""
         a = self.a
         chat = a.router.chat
-        try:
-            messages = a.agent_log.take_operator_messages(chat.uid)
-        except Exception:
-            LOGGER.exception("Could not read operator messages for the assistant")
-            return
         for message in messages:
             if message.get("kind") != "operator":
                 continue
             if isinstance(message.get("recheck"), dict):
-                self.add_recheck(message)
+                self.add_recheck(message, record)
             elif message.get("thread"):
                 continue  # opened by nbs-cli or the web UI; the thread's own call answers it
             elif a.config.threads:
@@ -302,17 +320,22 @@ class Intake:
             else:
                 a.router.add_event("question", f"operator asked: {message.get('text', '')}", role=chat)
 
-    def check_requests(self) -> None:
-        """Requests the chat role wrote into a headless role's record (``nbs-cli role request``)."""
+    def read_requests(self) -> dict[str, list[dict[str, Any]]]:
+        """Take the requests the chat role wrote into each headless role's record (outside the lock)."""
         a = self.a
+        out: dict[str, list[dict[str, Any]]] = {}
         for slot in a.router.slots.values():
             if slot.chat:
                 continue
-            try:
-                requests = a.agent_log.take_requests(slot.uid)
-            except Exception:
-                LOGGER.exception("Could not read requests for the %s role", slot.name)
-                continue
+            with guarded("Could not read requests for the %s role", slot.name):
+                out[slot.name] = a.agent_log.take_requests(slot.uid)
+        return out
+
+    def check_requests(self, requests_by_role: dict[str, list[dict[str, Any]]]) -> None:
+        """Queue the requests (``nbs-cli role request``) from ``read_requests``."""
+        a = self.a
+        for name, requests in requests_by_role.items():
+            slot = a.router.slots[name]
             for request in requests:
                 a.router.add_event(
                     "request", f"{request.get('source') or 'the manager'} asked: {request.get('text', '')}",
@@ -321,12 +344,11 @@ class Intake:
                              "thread": request.get("thread")},
                 )
 
-    def add_recheck(self, message: dict[str, Any]) -> None:
-        """Queue a blind re-check of the post an operator ``recheck`` entry names."""
+    def add_recheck(self, message: dict[str, Any], record: dict[str, Any]) -> None:
+        """Queue a blind re-check of the post an operator ``recheck`` entry names (in ``record``)."""
         a = self.a
         chat = a.router.chat
         want = message["recheck"]
-        record = a.agent_log.get(chat.uid) or {}
         post = next(
             (e for e in record.get("log") or [] if e.get("t") == want.get("t") and e.get("kind") in ASSISTANT_POST_KINDS),
             None,

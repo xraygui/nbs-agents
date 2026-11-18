@@ -11,6 +11,7 @@ from typing import Any
 from nbs_agents.agentlog import ASSISTANT_POST_KINDS
 from nbs_agents.tiles import TileStore
 
+from .guard import guarded
 from ..types import Emit, Event, Note, NotebookEntry, Post, Reply, State, Tag, Tile
 
 LOGGER = logging.getLogger(__name__)
@@ -18,21 +19,33 @@ LOGGER = logging.getLogger(__name__)
 
 def execute(agent: Any, state: Any, action: Any) -> None:
     """
-    Carry out one action (or queue one event) for a role. The caller holds
-    the assistant's lock; failures are logged, not raised.
+    Carry out one action (or queue one event) for a role. An event is queued
+    at once (the caller holds the assistant's lock); a write runs through
+    ``Assistant.after``, outside the lock. Failures are logged, not raised.
 
     Parameters
     ----------
-    agent : AssistantAgent
+    agent : Assistant
         The harness.
-    state : RoleState
+    state : RoleSlot
         The role it is for.
     action : Action or Event
         What to do. A bare ``Event`` is routed by its kind, like ``Emit(event)``.
     """
-    try:
-        if isinstance(action, Event):
-            action = Emit(action)
+    if isinstance(action, Event):
+        action = Emit(action)
+    if isinstance(action, Emit):
+        with guarded("Could not queue %s for the %s role", action.event.kind, state.name):
+            event = action.event
+            role = agent.roles[action.to] if action.to else None
+            agent._add_event(event.kind, event.text, list(event.run_uids), role=role, **event.payload)
+        return
+    agent.after(write, agent, state, action)
+
+
+def write(agent: Any, state: Any, action: Any) -> None:
+    """Carry out an action that writes (outside the lock)."""
+    with guarded("Could not carry out %s for the %s role", type(action).__name__, state.name):
         if isinstance(action, Post):
             agent.agent_log.append(state.uid, action.kind, action.text, source=state.source,
                                    run_uids=list(action.run_uids) or None, **action.refs)
@@ -44,10 +57,6 @@ def execute(agent: Any, state: Any, action: Any) -> None:
                 state.uid, "tile", action.text, source=state.source, severity=action.severity,
                 run_uids=list(action.run_uids) or None, figure=action.figure, worker=True,
             )
-        elif isinstance(action, Emit):
-            event = action.event
-            role = agent.roles[action.to] if action.to else None
-            agent._add_event(event.kind, event.text, list(event.run_uids), role=role, **event.payload)
         elif isinstance(action, Reply):
             reply(agent, state, action)
         elif isinstance(action, Note):
@@ -63,8 +72,6 @@ def execute(agent: Any, state: Any, action: Any) -> None:
             notebook_entry(Path(state.role.workdir).expanduser() / "notebook" / action.name, action)
         else:
             raise TypeError(f"not an action: {action!r}")
-    except Exception:
-        LOGGER.exception("Could not carry out %s for the %s role", type(action).__name__, state.name)
 
 
 def reply(agent: Any, state: Any, action: Reply) -> None:
@@ -76,24 +83,23 @@ def reply(agent: Any, state: Any, action: Reply) -> None:
     """
     request, text, run_uids = action.request, action.text, list(action.run_uids)
     if request.get("thread"):
-        try:
+        with guarded("Could not pass the %s role's reply to thread %s; it goes to the main record",
+                     state.name, request["thread"]) as g:
             agent.threads.add(request["thread"], "reply", text, role=state.name, source=state.source,
                               request_t=request["t"], run_uids=run_uids or None, t=agent.clock())
+        if not g.failed:
             return
-        except Exception:
-            LOGGER.exception("Could not pass the %s role's reply to thread %s; it goes to the main record",
-                             state.name, request["thread"])
     reply_to = request.get("reply_to") or agent.chat.uid
-    try:
+    with guarded("Could not pass the %s role's reply to %s", state.name, reply_to) as g:
         agent.agent_log.append(
             reply_to, "reply", text, source=state.source, role=state.name,
             request_t=request["t"], run_uids=run_uids or None,
         )
-    except Exception:
-        LOGGER.exception("Could not pass the %s role's reply to %s", state.name, reply_to)
+    if g.failed:
         return
     if reply_to == agent.chat.uid:
-        agent._add_event("reply", f"the {state.name} role replied: {text}", run_uids, role=agent.chat)
+        with agent.locked():
+            agent._add_event("reply", f"the {state.name} role replied: {text}", run_uids, role=agent.chat)
 
 
 def notebook_entry(path: Path, action: NotebookEntry) -> None:
