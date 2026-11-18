@@ -119,7 +119,12 @@ matplotlib, pyyaml, pyepics) adds Claude Code agents:
   Claude Code (`claude-beamline`), which plans and queues measurements through
   `nbs-cli`.
 - **The beamline assistant**: a read-only Claude that triages every run, posts
-  summaries, advice and alerts, and answers operator questions.
+  summaries, advice and alerts, and answers operator questions. Triage gives
+  each run a run type (`generic`, `xas`, or a plugin's) whose checks raise the
+  alerts and flags; `[assistant.triage] disable = ["generic.short_run", ...]`
+  switches checks off, and `[assistant.triage.generic]` (`norm_drop_fraction`,
+  `history_runs`, `short_run`, `low_signal`) and `[assistant.triage.xas]`
+  (`min_jump_to_noise`, `change_fraction`) hold their thresholds.
 - **`nbs-cli`**: the command-line interface agents use for the QueueServer,
   runs, devices, the agent log and the knowledge base.
 - **`nbs-agents-web`**: a web page for watching and steering agents.
@@ -134,7 +139,9 @@ groups:
 | Group | What it adds |
 |---|---|
 | `nbs_agents.config_defaults` | a dict of tables (`{"nbs_cli": {...}, "assistant": {...}}`) of default settings, under the config file and `NBS_*` variables |
-| `nbs_agents.reducers` | `reducer(start, data, ctx, summary)` returning extra run-summary values |
+| `nbs_agents.run_types` | a `RunType` (`nbs_agents.runtypes`): which runs it fits, the reduce operations it runs, its checks and run line; replaces a built-in type (`generic`, `xas`) of the same name |
+| `nbs_agents.reduce_ops` | a `ReduceOp` (`nbs_agents.reduce.ops`): a deterministic reduction run types name, and `nbs-reduce op NAME RUN` runs |
+| `nbs_agents.reducers` | deprecated: `reducer(start, data, ctx, summary)` returning extra run-summary values; use a reduce operation and a run type |
 | `nbs_agents.sample_layout` | `layout(samples)` for `nbs-cli samples --layout` |
 | `nbs_agents.skill_addenda` | a folder of `<skill-name>.md` files appended to the bundled skills |
 
@@ -222,6 +229,7 @@ prints JSON (`--text` for people); errors exit 1.
 |---|---|
 | `nbs-reduce keys RUN` | Each data key's role (detector or motor), `_desc`, hints and a signal check (zero, flat, no structure, clipped, non-finite), then the keys the rules settle |
 | `nbs-reduce summary RUN [--signal K] [--norm K]` | Edge jump, e0, noise, jump to noise, pre/post-edge slopes and curvature, and surprise flags |
+| `nbs-reduce op NAME RUN [--param NAME=VALUE]` | One reduce operation (`stats`, `xas_edge`, a plugin's), as the assistant's triage runs it; `op list` names them |
 | `nbs-reduce norm RUN [...] [-o FILE.csv]` | Signal over normalization, and edge-step normalized |
 | `nbs-reduce compare RUN --to RUN\|ref:ID` | Energy shift, scale and residual against another run or a reference scan |
 | `nbs-reduce plot RUN [RUN...] -o FILE.png [--kind ratio\|normalized\|raw]` | Overlay with a caption naming the keys |

@@ -277,6 +277,22 @@ def test_opted_out_run_has_no_flag(config_file, capsys):
     assert staged_flags(capsys, 10) == []
 
 
+def test_op_runs_the_named_operation_like_the_summary(config_file, capsys):
+    status, out = reduce(capsys, "op", "xas_edge", "1", "--param", "region=0.2")
+    assert status == 0, out
+    assert out["op"] == "xas_edge" and out["params"] == {"region": 0.2}
+    edge = out["metrics"]["sc"]
+    status, summary_out = reduce(capsys, "summary", "1")
+    s = summary_out["signals"]["sc/i0"]
+    assert edge["signal"] == "sc/i0"
+    for key in ("edge_jump", "jump_to_noise", "e0_max_slope", "pre_edge_slope_rel"):
+        assert edge[key] == s[key], key
+    status, out = reduce(capsys, "op", "list")
+    assert {"stats", "xas_edge"} <= set(out["ops"])
+    status, out = reduce(capsys, "op", "nope", "1")
+    assert status == 1 and "known" in out["error"]
+
+
 def test_summary_flags_the_charged_run(config_file, capsys):
     status, out = reduce(capsys, "summary", "3")
     assert status == 0, out

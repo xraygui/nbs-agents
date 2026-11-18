@@ -127,9 +127,30 @@ class BeamlineInfo:
         """
         return {}
 
+    def plan_info(self, kind: str) -> dict[str, Any]:
+        """
+        The beamline's plans of one kind, as run types ask for them
+        (``RunContext.plan_info``): plan name to facts. ``xas`` gives
+        ``{"name", "edge", "element"}`` per plan.
+
+        This default answers ``xas`` from ``xas_plans`` (so providers that
+        only override that keep working) and nothing else.
+
+        Parameters
+        ----------
+        kind : str
+            Plan kind, such as ``xas``.
+
+        Returns
+        -------
+        dict
+            Empty for none.
+        """
+        return self.xas_plans() if kind == "xas" else {}
+
     def xas_plans(self) -> dict[str, Any]:
         """
-        The beamline's XAS plans: plan name to ``{"name", "edge", "element"}``.
+        The beamline's XAS plans; deprecated, override ``plan_info`` instead.
 
         Returns
         -------

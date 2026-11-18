@@ -26,6 +26,7 @@ from nbs_agents.paths import BeamlineError, add_beamline_argument, use_beamline
 from .analysis import compare, spectrum, summary, table
 from .config import ReduceConfig
 from .keys import Ambiguous, describe_keys, key_warnings, resolve_keys
+from .ops import ReduceKeys, get_op, reduce_ops
 from .plot import KINDS, MISMATCH_RMS, plot
 from .runs import ReduceError, Run, find_run
 
@@ -197,6 +198,41 @@ def cmd_summary(r: Reducer, args) -> dict[str, Any]:
     return {"run": run.ident(), "keys": _keys_out(keys), **summary(run, keys, r.config)}
 
 
+def parse_params(values: Optional[list[str]]) -> dict[str, Any]:
+    """``--param region=0.3`` as ``{"region": 0.3}``: each value is JSON if it parses, else a string."""
+    out: dict[str, Any] = {}
+    for item in values or []:
+        name, sep, value = item.partition("=")
+        if not sep or not name:
+            raise ReduceError(f"--param needs NAME=VALUE, not {item!r}")
+        try:
+            out[name] = json.loads(value)
+        except ValueError:
+            out[name] = value
+    return out
+
+
+def cmd_op(r: Reducer, args) -> dict[str, Any]:
+    if args.name == "list":
+        return {"ops": {name: op.doc for name, op in sorted(reduce_ops().items())}}
+    try:
+        op = get_op(args.name)
+    except KeyError as exc:
+        raise ReduceError(exc.args[0]) from None
+    if not args.run:
+        raise ReduceError(f"op {args.name} needs a run")
+    run = r.run(args.run, args.catalog)
+    keys = r.keys_for(run, args)
+    params = parse_params(args.param)
+    metrics = {}
+    for signal in keys["signal"]:
+        settled = ReduceKeys(signal=signal, norm=keys["norm"] or "", reference=r.cli_config.reference or "",
+                             x=keys["x"] or "", dims=tuple(run.dimensions),
+                             detectors=tuple(run.start.get("detectors") or ()))
+        metrics[signal] = op(run.data, settled, params)
+    return {"run": run.ident(), "op": op.name, "params": params, "keys": _keys_out(keys), "metrics": metrics}
+
+
 def cmd_norm(r: Reducer, args) -> dict[str, Any]:
     run = r.run(args.run, args.catalog)
     keys = r.keys_for(run, args)
@@ -268,7 +304,8 @@ def cmd_plot(r: Reducer, args) -> dict[str, Any]:
     return out
 
 
-VERBS = {"keys": cmd_keys, "summary": cmd_summary, "norm": cmd_norm, "compare": cmd_compare, "plot": cmd_plot}
+VERBS = {"keys": cmd_keys, "summary": cmd_summary, "op": cmd_op, "norm": cmd_norm, "compare": cmd_compare,
+         "plot": cmd_plot}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -306,6 +343,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("summary", parents=[common, chosen],
                        help="edge jump, e0, noise, jump to noise, baseline shape and surprise flags")
     p.add_argument("run", help=RUN_HELP)
+
+    p = sub.add_parser("op", parents=[common, chosen],
+                       help="one reduce operation by name, as the assistant's triage runs it, per signal; "
+                            "`op list` names them")
+    p.add_argument("name", help="operation (stats, xas_edge, ...), or list")
+    p.add_argument("run", nargs="?", help=RUN_HELP)
+    p.add_argument("--param", action="append", metavar="NAME=VALUE", help="operation parameter (JSON value)")
 
     p = sub.add_parser("norm", parents=[common, chosen], help="the signal over the normalization, and edge-step normalized")
     p.add_argument("run", help=RUN_HELP)

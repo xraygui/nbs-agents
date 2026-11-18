@@ -553,7 +553,7 @@ class Beamline:
             allowed = [p for p in allowed if p in self.config.allowed_plans]
         xas = {
             k: {kk: v.get(kk) for kk in ("name", "edge", "element") if v.get(kk)}
-            for k, v in self.info.xas_plans().items()
+            for k, v in self.info.plan_info("xas").items()
         }
         return {"allowed": allowed, "xas": xas}
 
@@ -1056,8 +1056,8 @@ class Beamline:
     # --------------------------------------------------------------------- runs
 
     def _summary_context(self) -> SummaryContext:
-        return SummaryContext(self.config.signal, self.config.norm, self.info.xas_plans(),
-                              reference=self.config.reference)
+        # Plan tables are read only if a run type asks, once per context
+        return SummaryContext(self.config.signal, self.config.norm, reference=self.config.reference, info=self.info)
 
     def get_run(self, ref: Any):
         """
