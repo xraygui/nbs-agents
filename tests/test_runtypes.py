@@ -147,7 +147,19 @@ class Xps(RunType):
 
 
 class SstXas(XasRunType):
-    """Replaces the built-in xas by name."""
+    """Replaces the built-in xas by name, and adds a reduce operation to its summary."""
+
+    reduce = ("stats", "xas_edge", "test_ref")
+
+    def summary(self, start, ops, ctx):
+        return {**super().summary(start, ops, ctx), "ref": ops["test_ref"]["ref"]}
+
+
+class RefOp(ReduceOp):
+    name = "test_ref"
+
+    def __call__(self, data, keys, params=None):
+        return {"ref": keys.reference}
 
 
 class AlsoThree(RunType):
@@ -179,6 +191,19 @@ class ClassifyTests(unittest.TestCase):
             self.assertEqual(classify({"scantype": "xps"}, RunContext()).name, "xps")
             self.assertIsInstance(get_run_type("xas"), SstXas)
             self.assertEqual(list(run_types()), ["generic", "xps", "xas"])
+
+    def test_plugin_xas_replaces_the_builtin_in_summaries(self):
+        reduce_ops.cache_clear()
+        self.addCleanup(reduce_ops.cache_clear)
+        with unittest.mock.patch.object(importlib.metadata, "entry_points", fake_entry_points({
+            runtypes.RUN_TYPES_ENTRY_POINT: [("xas", "test_runtypes:SstXas")],
+            reduce_ops_module.REDUCE_OPS_ENTRY_POINT: [("ref", "test_runtypes:RefOp")],
+        })):
+            out = summarize(XAS_START, xas_data(), SummaryContext("sc", "i0", reference="ref"))
+            self.assertEqual(out["kind"], "xas")
+            self.assertEqual(out["ref"], "ref")
+            self.assertAlmostEqual(out["edge_jump"], 2.0, delta=0.05)
+            self.assertEqual(list(run_types()), ["generic", "xas"])
 
     def test_tie_goes_to_the_later_type(self):
         with self.plugins(("a", "test_runtypes:AlsoThree")):
