@@ -1,0 +1,301 @@
+"""
+Golden outputs of the assistant: every call's prompt, args and env, and the
+record entries and tiles the workers write, for a fixed sequence of events.
+
+They pin the assistant's behaviour while its code moves into roles. To
+re-record after an intended change: ``NBS_GOLDEN_UPDATE=1 pytest tests/test_assistant_golden.py``.
+"""
+
+import json
+import os
+import re
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from fakes import FakeRedis
+from nbs_agents.agentlog import AgentLog, assistant_uid
+from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.attachments import AttachmentStore
+from nbs_agents.cli.config import AssistantConfig, CliConfig, read_roles
+from nbs_agents.cli.core import Beamline
+from nbs_agents.tiles import TileStore
+
+from test_assistant_agent import Clock, xas_run
+from test_assistant_manager import Launcher, driver, driver_run
+from test_assistant_workers import FakeReduce, summary_out
+
+GOLDEN = Path(__file__).parent / "data" / "assistant_golden.json"
+T0 = 1_800_000_000.0
+
+ROLES = {
+    "manager": {"mode": "chat"},
+    "integrity": {"triggers": ["alert", "flag"], "worker": "integrity", "model": "opus"},
+    "plotter": {"triggers": ["run"], "worker": "plotter", "model": "haiku"},
+    "health": {"triggers": ["beam"], "worker": "health", "model": "haiku"},
+    "notes": {"triggers": [], "sinks": ["tile", "record"], "model": "haiku"},
+}
+
+
+class Normalizer:
+    """Replace what changes between runs (temp folders, ids, uuids) with placeholders."""
+
+    def __init__(self, *folders):
+        self.folders = [f for f in folders if f]
+
+    def __call__(self, value):
+        text = json.dumps(value, sort_keys=False, default=str)
+        for i, folder in enumerate(self.folders):
+            text = text.replace(folder, f"<DIR{i}>")
+        text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<UUID>", text)
+        text = re.sub(r"\d{4}-\d{4}-[0-9a-f]{4}", "<THREAD>", text)
+        text = re.sub(r"att:[0-9a-zA-Z_-]{6,}", "att:<ATT>", text)
+        text = re.sub(r"/tmp/[^\s\"\\]+", "<TMPFILE>", text)
+        return json.loads(text)
+
+
+class GoldenCase(unittest.TestCase):
+    def setUp(self):
+        self._tz = os.environ.get("TZ")
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+        self.clock = Clock(T0)
+        patcher = patch("time.time", lambda: self.clock.t)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        if self._tz is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = self._tz
+        time.tzset()
+
+    def make(self, roles=None):
+        self.log = AgentLog(FakeRedis(), prefix="bl-")
+        beamline = MagicMock()
+        beamline.info.plan_info.return_value = {}
+        beamline.info.metadata.return_value = {"proposal": {"proposal_id": "P1"}}
+        beamline.beam.return_value = {"expected": True, "endstation": "es1", "reason": None}
+        beamline.state.return_value = {"manager_state": "idle", "queue": []}
+        beamline.status_pvs.return_value = {"shutter": {"value": "Open"}, "ring_current": {"value": 400.2}}
+        beamline.manager.status.return_value = {"manager_state": "executing_queue"}
+        beamline.queue.return_value = {"running_item": {}, "items": []}
+        self.beamline = beamline
+        self.workdir = tempfile.mkdtemp()
+        self.config = AssistantConfig(enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus",
+                                      roles=read_roles(roles) if roles else {}, reduce_wait_s=0)
+        resolved = self.config.resolved_roles()
+        self.launchers = {name: Launcher() for name in resolved}
+        chat = next(n for n, r in resolved.items() if r.chat)
+        self.agent = AssistantAgent(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
+                                    launcher=self.launchers[chat], launchers=self.launchers)
+        self.agent.open_log()
+        self.normalize = Normalizer(self.workdir, *(l.folder for l in self.launchers.values()))
+
+    def finish_all(self):
+        """End every running call, in role order."""
+        for name, state in self.agent.roles.items():
+            if state.call is not None:
+                self.launchers[name].finish(0)
+
+    def calls(self):
+        out = []
+        for name, launcher in self.launchers.items():
+            for call in launcher.calls:
+                out.append({"role": name, "uid": call["uid"], "driver": call["driver"], "args": call["args"],
+                            "env": call["env"]})
+        return out
+
+    def records(self, *roles):
+        out = {}
+        for role in roles:
+            record = self.log.get(assistant_uid(self.clock.t, None if role == "manager" else role)) or {}
+            out[role] = [{k: v for k, v in e.items() if k != "t"} for e in record.get("log") or []]
+        tiles = TileStore.for_agent_log(self.log)
+        out["tiles"] = {role: tiles.get(role) for role in roles if role != "manager"}
+        return out
+
+    def check(self, name, value):
+        value = self.normalize(value)
+        golden = json.loads(GOLDEN.read_text()) if GOLDEN.exists() else {}
+        if os.environ.get("NBS_GOLDEN_UPDATE"):
+            golden[name] = value
+            GOLDEN.parent.mkdir(exist_ok=True)
+            GOLDEN.write_text(json.dumps(golden, indent=1, sort_keys=True) + "\n")
+            return
+        self.assertIn(name, golden, "no golden output; record it with NBS_GOLDEN_UPDATE=1")
+        self.assertEqual(json.dumps(value, indent=1, sort_keys=True), json.dumps(golden[name], indent=1, sort_keys=True))
+
+    def cli(self, role="driver"):
+        bl = Beamline(CliConfig(role=role))
+        bl._agent_log = self.log
+        bl._assistant = self.config
+        bl._info = self.beamline.info
+        return bl
+
+
+class ChatGoldenTests(GoldenCase):
+    """One chat role: group ends, alerts, the check-in, questions in threads, re-checks and digests."""
+
+    def test_chat_role(self):
+        self.make()
+        main = assistant_uid(self.clock.t)
+        chat = self.launchers["manager"]
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("r2", 2))
+        self.clock.t += 60
+        self.agent.on_run_stop(xas_run("r3", 3, sample="s2"))
+        self.log.append(main, "summary", "two runs of s1, both fine", source="assistant", call=1)
+        chat.finish(0)
+        self.clock.t += 60
+        self.agent.on_run_stop(xas_run("r4", 4, sample="s2", status="abort"))
+        chat.finish(0)
+        self.clock.t += self.config.checkin_s + 1
+        self.agent.tick()
+        chat.finish(0)
+        # A question opens a thread, which closes when quiet
+        self.log.message(main, "why is s2 noisy?", source="gui")
+        self.agent.tick()
+        chat.finish(0, reply="s2 charges")
+        self.clock.t += self.config.thread_idle_s + 1
+        self.agent.tick()
+        chat.finish(0, reply="Asked why s2 is noisy: it charges.")
+        # A blind re-check of the first summary
+        target = [e for e in self.log.get(main)["log"] if e["kind"] == "summary"][0]
+        self.log.request_recheck(main, target["t"], model="claude-fable-5-1", text="look at i0 too", source="gui")
+        self.agent.tick()
+        chat.finish(0)
+        # A driver session and its digest
+        self.agent.on_agent_opened(driver())
+        self.log.append("d1", "note", "plan: U6 then U7 at the C edge", source="nbs-cli")
+        self.clock.t += self.config.digest_min_s
+        self.agent.on_run_stop(driver_run("r5", 5, sample="U6"))
+        self.agent.on_run_stop(driver_run("r6", 6, sample="U7"))
+        chat.finish(0)
+        self.agent.on_agent_closed(driver())
+        chat.finish(0)
+        self.check("chat_calls", self.calls())
+        self.check("chat_record", self.records("manager"))
+
+
+class RolesGoldenTests(GoldenCase):
+    """Several roles: the plotter (and its keys call), integrity, health, a headless role and requests."""
+
+    def test_roles(self):
+        self.make(ROLES)
+        plotter = self.agent.plotters["plotter"]
+        plotter.submit = plotter.handle
+        plotter.attachments = AttachmentStore(tempfile.mkdtemp())
+        self.normalize.folders.append(str(plotter.attachments.root))
+        reduce = FakeReduce()
+        plotter.reduce = reduce
+        # A plotted run, then one with flags (to integrity), then one whose keys need the model
+        self.agent.on_run_stop(xas_run("r1", 1))
+        reduce.summary = summary_out(flags=["sc/i0: inverted_edge"])
+        self.agent.on_run_stop(xas_run("r2", 2))
+        self.finish_all()
+        reduce.status, reduce.summary = 3, {"ambiguous": True, "error": "two signals",
+                                            "candidates": {"signal": ["sc", "tey"]}}
+        self.agent.on_run_stop(xas_run("r3", 3, plan="n_xas"))
+        self.finish_all()
+        reduce.status, reduce.summary = 0, summary_out()
+        self.agent.on_run_stop(xas_run("r4", 4, status="abort"))
+        self.finish_all()
+        # Health: the beam goes away, then comes back
+        health = self.agent.health["health"]
+        health.check()
+        self.beamline.beam.return_value = {"expected": False, "endstation": "es1", "reason": "shutter closed"}
+        self.beamline.status_pvs.return_value = {"shutter": {"value": "Closed"}, "ring_current": {"value": 400.2}}
+        health.check()
+        self.finish_all()
+        self.beamline.beam.return_value = {"expected": True, "endstation": "es1", "reason": None}
+        self.beamline.status_pvs.return_value = {"shutter": {"value": "Open"}, "ring_current": {"value": 400.2}}
+        health.check()
+        self.finish_all()
+        # A request from the manager to the headless role with a tile, and its reply
+        # (as nbs-cli role request writes it; nbs-cli dates records by the wall clock)
+        notes_uid = self.agent.roles["notes"].uid
+        self.log.append(notes_uid, "request", "summarize the morning", source="assistant",
+                        reply_to=self.agent.chat.uid, run_uids=["r1"])
+        self.agent.tick()
+        self.log.append(notes_uid, "answer", "a quiet morning", source="assistant:notes", call=1)
+        self.launchers["notes"].finish(0)
+        self.finish_all()
+        # The manager's check-in (the quiet hour)
+        self.clock.t += self.config.checkin_s + 1
+        self.agent.tick()
+        self.finish_all()
+        self.check("roles_calls", self.calls())
+        self.check("roles_records", self.records("manager", "plotter", "health", "integrity", "notes"))
+
+
+class PlotSettingsGoldenTests(GoldenCase):
+    """The plotter's rules and plot settings: series, a failed run alone, group overlays, re-plots, no directives."""
+
+    def confirm_setting(self, scope, **options):
+        from nbs_agents.directives import DirectiveStore
+        from nbs_agents.plot_settings import describe, make_settings
+
+        store = DirectiveStore.for_agent_log(self.log)
+        settings = make_settings(scope, options, "asked")
+        d = store.propose("plotter", describe(settings), {"kind": "duration", "until": self.clock.t + 3600},
+                          settings=settings, t=self.clock.t)
+        return store.decide(d["id"], True, "jamie")
+
+    def test_plot_settings(self):
+        from nbs_agents.cli.core import CliError
+        from nbs_agents.directives import DirectiveStore, decide_directive, parse_expiry
+
+        self.make(ROLES)
+        plotter = self.agent.plotters["plotter"]
+        plotter.submit = plotter.handle
+        plotter.attachments = AttachmentStore(tempfile.mkdtemp())
+        self.normalize.folders.append(str(plotter.attachments.root))
+        reduce = FakeReduce()
+        plotter.reduce = reduce
+
+        def grouped(uid, n, status="success"):
+            run = xas_run(uid, n, status=status)
+            run.start.update(group_name="U5 eslit series")
+            return run
+
+        self.clock.t += 60
+        # A repeat series, a run that was aborted, then a group whose middle run failed
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("r2", 2))
+        self.agent.on_run_stop(xas_run("r3", 3, status="abort"))
+        for uid, n, status in (("g1", 4, "success"), ("g2", 5, "fail"), ("g3", 6, "success")):
+            self.agent.on_run_stop(grouped(uid, n, status))
+        self.finish_all()
+        self.agent.tick()
+        # Confirmed plot settings re-plot the newest run in their scope, once
+        self.confirm_setting("plan:c_xas", norm="none")
+        self.agent.tick()
+        self.confirm_setting("group:U5 eslit series", kind="raw", exclude=["g1"])
+        self.agent.tick()
+        self.agent.tick()
+        self.agent.on_run_stop(grouped("g4", 7))
+        self.finish_all()
+        # The plotter takes no free-text directives: not from nbs-cli, and none reach its prompt
+        refused = ""
+        try:
+            self.cli("assistant").directive_propose("plotter", "do not normalize by i0")
+        except CliError as exc:
+            refused = str(exc)
+        store = DirectiveStore.for_agent_log(self.log)
+        directive = store.propose("plotter", "do not normalize by i0", parse_expiry("12h", self.clock.t), t=self.clock.t)
+        decide_directive(self.log, directive["id"], True, "jamie", chat_role="manager")
+        reduce.status, reduce.summary = 3, {"ambiguous": True, "error": "two signals",
+                                            "candidates": {"signal": ["sc", "tey"]}}
+        self.agent.on_run_stop(xas_run("k1", 8, plan="n_xas"))
+        self.finish_all()
+        self.check("plot_settings_calls", self.calls())
+        self.check("plot_settings_records", self.records("manager", "plotter") | {
+            "reduce": reduce.calls, "refused": refused})
+
+
+if __name__ == "__main__":
+    unittest.main()
