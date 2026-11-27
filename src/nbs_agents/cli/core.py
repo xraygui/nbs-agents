@@ -46,12 +46,9 @@ from ..reduce.metrics import SummaryContext, summarize
 
 LOGGER = logging.getLogger(__name__)
 
-# What a directive to a worker role can change: these roles do their work with
-# fixed rules and read directives only in their occasional model calls
+# What a directive to a worker role can change: it works by fixed rules and reads
+# directives only in its occasional model calls (the plotter takes none)
 WORKER_DIRECTIVE_REACH = {
-    "plotter": "The plotter role plots every run with fixed rules (failed or aborted runs alone, group series"
-               " overlaid, repeats averaged) and reads directives only when it calls its model to choose keys;"
-               " this directive cannot change which runs it plots, overlays or averages.",
     "health": "The health role keeps its tile with fixed rules and reads directives only when it calls its model"
               " to explain a change for the worse.",
 }
@@ -2406,7 +2403,13 @@ class Beamline:
             The ``directive`` and a ``note`` on what happens next.
         """
         self._refuse_unless_chat_role("directive propose")
-        reach = WORKER_DIRECTIVE_REACH.get(self._named_role(role).worker)
+        worker = self._named_role(role).worker
+        if worker == "plotter":
+            raise CliError(
+                f"the {role} role takes no directives: it plots every run with fixed rules (a failed or aborted run"
+                " alone, a group's runs overlaid, repeats averaged). Make any other plot yourself with nbs-reduce"
+                " plot and attach it, and tell the person the plotter cannot be directed")
+        reach = WORKER_DIRECTIVE_REACH.get(worker)
         now = time.time()
         proposal = None
         if expires.strip() == "beamtime":

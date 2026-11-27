@@ -486,10 +486,11 @@ class DirectiveTests(ManagerCase):
         with self.assertRaisesRegex(CliError, "--expires"):
             self.propose("integrity", "x", "--expires", "soon")
 
-    def test_a_directive_for_a_worker_role_says_what_it_cannot_change(self):
+    def test_the_plotter_takes_no_directives(self):
         self.assertNotIn("fixed rules", self.propose("integrity", "x")["note"])
-        note = self.propose("plotter", "Leave out failed runs; do not average the eslit series")["note"]
-        self.assertIn("cannot change which runs it plots, overlays or averages", note)
+        with self.assertRaisesRegex(CliError, "takes no directives"):
+            self.propose("plotter", "Leave out failed runs; do not average the eslit series")
+        self.assertEqual(DirectiveStore.for_agent_log(self.log).listing("plotter", ("proposed",)), [])
 
     def test_expiry(self):
         store = DirectiveStore.for_agent_log(self.log)
