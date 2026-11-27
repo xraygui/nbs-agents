@@ -6,7 +6,10 @@ events. The ``Plotter`` reduces each run with ``nbs-reduce summary`` and
 plots it with ``nbs-reduce plot``: on the tile, the run's series (its
 repeats: the runs of one ``repeat.uid``, else of one ``group_name``, else
 consecutive runs of the same plan, sample, edge and plan arguments)
-overlaid with their average, naming any repeat that does not match; in the
+overlaid with their average, naming any repeat that does not match (a
+``group_name`` series is overlaid without an average: its runs differ on
+purpose). A run that did not succeed (``exit_status`` fail or abort) is
+plotted alone and left out of its series. In the
 record, also the raw signal and normalization. It stores the figures
 (``att:ID``), keeps the role's tile and record, and passes the reducer's
 surprise flags and repeat mismatches on as ``flag`` events (to the
@@ -229,8 +232,8 @@ class Plotter:
         if event["kind"] == "run":
             self.plot_run(event["run"])
 
-    def add_to_series(self, run: dict[str, Any]) -> tuple[list[str], str]:
-        """Put a run in its series; the series' runs to plot (at most ``plot_runs``) and its name."""
+    def add_to_series(self, run: dict[str, Any]) -> tuple[list[str], str, tuple]:
+        """Put a run in its series; the series' runs to plot (at most ``plot_runs``), its name and its key."""
         key, label = run.get("series") or series_key({"plan_name": run.get("plan"), "sample_id": run.get("sample"),
                                                       "edge": run.get("edge")})
         key = tuple(key)
@@ -241,7 +244,7 @@ class Plotter:
         if run["uid"] not in members:
             members.append(run["uid"])
         del members[:-max(1, self.agent.config.plot_runs)]
-        return list(members), label
+        return list(members), label, key
 
     # ----------------------------------------------------------------- cache
 
@@ -327,15 +330,24 @@ class Plotter:
             return
         keys = summary.get("keys") or {}
         chosen = key_args({"signal": keys.get("signal"), "norm": keys.get("norm")})
-        members, label = self.add_to_series(run)
+        status_text = run.get("status")
+        finished = status_text not in ("fail", "abort")
+        if finished:
+            members, label, series = self.add_to_series(run)
+        else:
+            # A run that failed or was aborted is plotted alone and joins no series
+            members, label, series = [uid], "", ()
         name = f"scan{run.get('scan_id') or uid[:8]}"
         figures, failed, mismatch = [], [], []
-        if len(members) > 1:
+        if len(members) > 1 and series and series[0] == "group":
+            # A group's runs differ on purpose (a setting, a dose): overlay them, no average
+            first = (f"{len(members)} runs ({label}) overlaid", members, "normalized", [])
+        elif len(members) > 1:
             first = (f"{len(members)} runs ({label}) with their average", members, "normalized", ["--average"])
         else:
             first = ("normalized", members, "normalized", [])
         for what, uids, kind, extra in (first, ("raw signal and norm", [uid], "raw", [])):
-            out_file = f"{PLOTS_DIR}/{name}-{kind}{'-series' if extra else ''}.png"
+            out_file = f"{PLOTS_DIR}/{name}-{kind}{'-series' if len(uids) > 1 else ''}.png"
             status, plotted = self._reduce(["plot"] + uids + ["--kind", kind, "-o", out_file] + extra + chosen)
             if status != 0:
                 LOGGER.warning("Plotter %s: %s plot of %s failed: %s", self.state.name, kind, uid, plotted.get("error"))
@@ -359,6 +371,9 @@ class Plotter:
             severity = "warn"
         if len(members) > 1:
             line += f"; {len(members)} runs in its series ({label})"
+        if not finished:
+            line += f"; exit status {status_text}, so left out of its series"
+            severity = "info" if severity == "ok" else severity
         tile = line + (f"; flags: {', '.join(flags)}" if flags else "") + (f"; weak: {', '.join(weak)}" if weak else "")
         if mismatch:
             tile += f"; repeats that do not match the others: {', '.join(mismatch)}"

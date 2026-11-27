@@ -46,6 +46,16 @@ from ..reduce.metrics import SummaryContext, summarize
 
 LOGGER = logging.getLogger(__name__)
 
+# What a directive to a worker role can change: these roles do their work with
+# fixed rules and read directives only in their occasional model calls
+WORKER_DIRECTIVE_REACH = {
+    "plotter": "The plotter role plots every run with fixed rules (failed or aborted runs alone, group series"
+               " overlaid, repeats averaged) and reads directives only when it calls its model to choose keys;"
+               " this directive cannot change which runs it plots, overlays or averages.",
+    "health": "The health role keeps its tile with fixed rules and reads directives only when it calls its model"
+              " to explain a change for the worse.",
+}
+
 AGENT_REASON_KEY = "agent_reason"
 # The scan a queued plan repeats (`add --retry-of`)
 AGENT_RETRY_OF_KEY = "agent_retry_of"
@@ -2396,7 +2406,7 @@ class Beamline:
             The ``directive`` and a ``note`` on what happens next.
         """
         self._refuse_unless_chat_role("directive propose")
-        self._named_role(role)
+        reach = WORKER_DIRECTIVE_REACH.get(self._named_role(role).worker)
         now = time.time()
         proposal = None
         if expires.strip() == "beamtime":
@@ -2425,8 +2435,10 @@ class Beamline:
                 )
             except ThreadError:
                 pass
-        return {"directive": directive,
-                "note": "a person must confirm it (web UI, or nbs-cli directive confirm ID); tell them in your answer"}
+        note = "a person must confirm it (web UI, or nbs-cli directive confirm ID); tell them in your answer"
+        if reach:
+            note += f". {reach} Say so in your answer"
+        return {"directive": directive, "note": note}
 
     def directive_list(self, role: Optional[str] = None, all_: bool = False) -> list[dict[str, Any]]:
         """Directives waiting for a person and active ones (every one with ``all_``), oldest first."""

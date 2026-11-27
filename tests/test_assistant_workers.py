@@ -183,11 +183,41 @@ class PlotterTests(WorkerTestCase):
         self.agent.on_run_stop(tagged("a1", 1, group_name="U6 dose"))
         self.agent.on_run_stop(tagged("b1", 2, sample="s9", repeat={"uid": "rep", "len": 2, "index": 0}))
         self.agent.on_run_stop(tagged("a2", 3, group_name="U6 dose", sample="s2"))
-        self.assertEqual(self.series_plots()[-1][1:3], ["a1", "a2"])
+        self.assertEqual(self.overlays()[-1][1:3], ["a1", "a2"])
         self.assertIn("(group U6 dose)", self.tiles.get("plotter")["message"])
         self.agent.on_run_stop(tagged("b2", 4, sample="s9", repeat={"uid": "rep", "len": 2, "index": 1}))
         self.assertEqual(self.series_plots()[-1][1:3], ["b1", "b2"])
         self.assertIn("(repeat of 2)", self.tiles.get("plotter")["message"])
+
+    def overlays(self):
+        return [c for c in self.reduce.calls if c[0] == "plot" and "--average" not in c and c[2] != "--kind"]
+
+    def test_a_failed_or_aborted_run_is_plotted_alone_and_left_out_of_its_series(self):
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("bad", 2, status="fail"))
+        self.assertEqual(self.series_plots(), [])
+        plotted = [c[1] for c in self.reduce.calls if c[0] == "plot"]
+        self.assertEqual(plotted[-2:], ["bad", "bad"])
+        tile = self.tiles.get("plotter")
+        self.assertEqual(tile["severity"], "info")
+        self.assertIn("exit status fail, so left out of its series", tile["message"])
+        self.agent.on_run_stop(xas_run("stop", 3, status="abort"))
+        self.agent.on_run_stop(xas_run("r2", 4))
+        self.assertEqual(self.series_plots()[-1][1:3], ["r1", "r2"])
+        self.assertEqual(self.series_plots()[-1][3], "--kind")
+
+    def test_a_groups_runs_are_overlaid_without_an_average(self):
+        def grouped(uid, n, status="success"):
+            run = xas_run(uid, n, status=status)
+            run.start.update(group_name="U5-C-eslit-series")
+            return run
+
+        for uid, n, status in (("e1", 14, "success"), ("e2", 15, "fail"), ("e3", 16, "success")):
+            self.agent.on_run_stop(grouped(uid, n, status))
+        self.assertEqual(self.series_plots(), [])
+        self.assertEqual(self.overlays()[-1][1:3], ["e1", "e3"])
+        self.assertTrue(self.overlays()[-1][self.overlays()[-1].index("-o") + 1].endswith("-series.png"))
+        self.assertIn("2 runs in its series (group U5-C-eslit-series)", self.tiles.get("plotter")["message"])
 
     def test_a_repeat_that_does_not_match_is_flagged(self):
         self.reduce.mismatch = ["run r2"]

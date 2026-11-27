@@ -1709,6 +1709,10 @@ class AssistantAgent(BaseAgent):
             f" `{folder}/directive.md`, then `nbs-cli directive propose ROLE --file {folder}/directive.md"
             " --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in"
             " your answer that you proposed it and what it would change.",
+            "- The plotter and health roles work by fixed rules, not directives: a directive reaches them only"
+            " when they call their model (the plotter to choose keys, health to explain a change). The plotter"
+            " already plots a failed or aborted run alone, overlays a group's runs and averages only repeats."
+            " For any other one-off plot, make it yourself with `nbs-reduce plot` and attach it.",
             f"- Keep scratch files for this thread under `{folder}/`.",
         ]
         return "\n".join(lines)

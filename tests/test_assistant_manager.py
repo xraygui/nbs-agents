@@ -422,7 +422,7 @@ class RoleThreadTests(ManagerCase):
 
 
 class DirectiveTests(ManagerCase):
-    roles = ROLES
+    roles = {**ROLES, "plotter": {"triggers": ["run"], "worker": "plotter", "model": "haiku"}}
 
     def propose(self, *argv, thread=""):
         with patch.dict(os.environ, {"NBS_ASSISTANT_THREAD": thread}):
@@ -485,6 +485,11 @@ class DirectiveTests(ManagerCase):
             self.propose("nobody", "x")
         with self.assertRaisesRegex(CliError, "--expires"):
             self.propose("integrity", "x", "--expires", "soon")
+
+    def test_a_directive_for_a_worker_role_says_what_it_cannot_change(self):
+        self.assertNotIn("fixed rules", self.propose("integrity", "x")["note"])
+        note = self.propose("plotter", "Leave out failed runs; do not average the eslit series")["note"]
+        self.assertIn("cannot change which runs it plots, overlays or averages", note)
 
     def test_expiry(self):
         store = DirectiveStore.for_agent_log(self.log)
