@@ -30,7 +30,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from ...agentlog import ASSISTANT_POST_KINDS, AGENT_LOG_TOPIC, AgentLog, assistant_uid, is_assistant_record
+from ...agentlog import ASSISTANT_POST_KINDS, AGENT_LOG_TOPIC, AUTONOMY_LEVELS, AgentLog, assistant_uid, is_assistant_record
 from ...launchers import launch_parameters, launcher_names
 from ...queue import submit_agent_block
 from ...richtext import plain_text
@@ -40,9 +40,22 @@ ALL_AGENTS = "__all__"
 ENTRY_COLUMNS = ["Time", "Agent", "Kind", "Text", "Details"]
 ENTRY_FIELDS = {"t", "kind", "text", "source"}
 STEERABLE_STATUSES = ("opening", "active", "finalizing")
-CONVERSATION_KINDS = ("note", "question", "operator", "stop", "finalize") + ASSISTANT_POST_KINDS
+CONVERSATION_KINDS = ("note", "question", "operator", "stop", "autonomy", "finalize") + ASSISTANT_POST_KINDS
 # The read-only assistant takes questions while it runs; it is never stopped from here
 ASSISTANT_LIVE_STATUSES = ("idle", "watching", "calling")
+
+
+def autonomy_combo(parent=None) -> QComboBox:
+    """A choice of autonomy level for a new driver session; the first item is the beamline's default."""
+    combo = QComboBox(parent)
+    combo.addItem("beamline default", "")
+    for level in AUTONOMY_LEVELS:
+        combo.addItem(level, level)
+    combo.setToolTip(
+        "What the agent may do without asking. supervised: asks before every plan. recover: asks once, then "
+        "repeats spoiled scans and reorders its own items. autonomous: works the goal through without asking."
+    )
+    return combo
 RUN_LINK = "run:"
 WAITING_COLOR = "#f0ad4e"
 RUNNER_POLL_MS = 5000
@@ -61,6 +74,7 @@ BUBBLE_STYLES = {
     "finalize": ("left", "#e3f2e6", "Summary"),
     "operator": ("right", "#dbe8fb", ""),
     "stop": ("right", "#f9dcdb", "Stop requested"),
+    "autonomy": ("right", "#dbe8fb", "Autonomy"),
     # Beamline assistant posts
     "summary": ("left", "#e3f2e6", "Summary"),
     "advice": ("left", "#dbe8fb", "Advice"),
@@ -363,6 +377,7 @@ class NewAgentDialog(QDialog):
         self.goal_edit.setPlaceholderText("What should the agent work on? It will plan this with you before queueing scans.")
         self.budget_edit = QLineEdit(self)
         self.budget_edit.setPlaceholderText("optional, e.g. 90m or 2h")
+        self.autonomy_combo = autonomy_combo(self)
         self.start_check = QCheckBox("Start the queue if idle", self)
         self.start_check.setChecked(True)
         self.runner_label = QLabel(self)
@@ -377,6 +392,7 @@ class NewAgentDialog(QDialog):
         form = QFormLayout()
         form.addRow("Goal:", self.goal_edit)
         form.addRow("Budget:", self.budget_edit)
+        form.addRow("Autonomy:", self.autonomy_combo)
         form.addRow("", self.start_check)
         layout = QVBoxLayout(self)
         layout.addWidget(
@@ -417,7 +433,9 @@ class NewAgentDialog(QDialog):
         ValueError
             If the goal is empty or the budget is malformed.
         """
-        return launch_parameters(self.agent_name, self.goal_edit.toPlainText(), self.budget_edit.text())
+        return launch_parameters(
+            self.agent_name, self.goal_edit.toPlainText(), self.budget_edit.text(), self.autonomy_combo.currentData()
+        )
 
     def start_queue(self):
         """Whether to start the queue if the block lands at its idle head."""

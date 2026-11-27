@@ -309,6 +309,7 @@ nav #roles-toggle { margin-left: auto; }
         <form id="steer" autocomplete="off">
           <input type="text" id="message" placeholder="Choose a running agent to send it a message">
           <button type="submit" id="send">Send</button>
+          <select id="session-autonomy" title="What the agent may do without asking; changing it tells the agent"></select>
           <button type="button" id="stop" class="danger" title="Ask the agent to stop adding scans and finalize">Request stop</button>
         </form>
         <div id="activity-wrap">
@@ -383,6 +384,9 @@ nav #roles-toggle { margin-left: auto; }
     <textarea id="goal" rows="4" placeholder="What should the agent work on? It will plan this with you before queueing scans."></textarea>
     <label for="budget">Budget</label>
     <input type="text" id="budget" placeholder="optional, e.g. 90m or 2h">
+    <label for="autonomy">Autonomy</label>
+    <select id="autonomy" title="What the agent may do without asking. You can change it while the session runs."></select>
+    <div class="msg" id="autonomy-help"></div>
     <label class="check"><input type="checkbox" id="start-queue" checked> Start the queue if idle</label>
     <div class="msg" id="runner-msg"></div>
     <div class="msg" id="new-error" style="color:var(--bad)"></div>
@@ -410,13 +414,13 @@ nav #roles-toggle { margin-left: auto; }
 const ALL = "__all__";
 const STEERABLE = ["opening", "active", "finalizing"];
 // Assistant posts count as replies too, wherever they land
-const CONVERSATION_KINDS = ["note", "question", "operator", "stop", "finalize", "summary", "advice", "alert", "answer"];
+const CONVERSATION_KINDS = ["note", "question", "operator", "stop", "autonomy", "finalize", "summary", "advice", "alert", "answer"];
 const ENTRY_FIELDS = new Set(["t", "kind", "text", "source"]);
 // kind -> [side, background variable, tag]; "right" is the operator's side (as in the Qt tab)
 const BUBBLES = {
   note: ["left", "--b-note", ""], question: ["left", "--b-question", "Question"],
   finalize: ["left", "--b-finalize", "Summary"], operator: ["right", "--b-operator", ""],
-  stop: ["right", "--b-stop", "Stop requested"],
+  stop: ["right", "--b-stop", "Stop requested"], autonomy: ["right", "--b-operator", "Autonomy"],
   summary: ["left", "--b-summary", "Summary"], advice: ["left", "--b-advice", "Advice"],
   alert: ["left", "--b-alert", "Alert"], answer: ["left", "--b-answer", "Answer"],
 };
@@ -682,6 +686,7 @@ function renderSummary(records) {
     } else if (r.budget) {
       parts.push(`budget: ${esc(JSON.stringify(r.budget))}`);
     }
+    if (r.autonomy) parts.push(`autonomy: <b>${esc(r.autonomy)}</b>`);
     if (r.runner && r.runner.host) parts.push(`runner: ${esc(r.runner.host)} pid ${esc(r.runner.pid ?? "?")}`);
     const model = entryModel({}, r);
     if (model) parts.push(`model:${badge(model, r.model && r.served_model && r.model !== r.served_model ? `Asked for ${r.model}; ${r.served_model} answered` : "Model this session's Claude runs on")}`);
@@ -736,6 +741,14 @@ function renderControls(records) {
   $("message").disabled = !can;
   $("send").disabled = !can;
   $("stop").disabled = !can || !!r.stop_requested;
+  const sel = $("session-autonomy");
+  const levels = (snap.autonomy && snap.autonomy.levels) || [];
+  const opts = levels.map((lv) => `<option value="${esc(lv)}">${esc(lv)}</option>`).join("");
+  if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
+  const isDriver = can && r.agent_name === "claude";
+  sel.style.display = isDriver ? "" : "none";
+  sel.disabled = !isDriver || snap.read_only;
+  if (isDriver && document.activeElement !== sel) sel.value = r.autonomy || (snap.autonomy && snap.autonomy.default) || "";
   $("message").placeholder = can && waiting(r) ? "Reply to the agent's question"
     : can ? "Message to the selected agent"
     : r ? `This session is ${r.status}` : "Choose a running agent to send it a message";
@@ -824,6 +837,25 @@ $("steer").addEventListener("submit", async (ev) => {
   } catch (e) { toast(`Could not send message: ${e.message}`); }
 });
 
+const AUTONOMY_HELP = {
+  supervised: "Asks before every plan, repeats included.",
+  recover: "Asks once for the plan, then repeats spoiled scans and reorders its own items to finish it.",
+  autonomous: "Works the goal through to the end without asking, keeping the beam busy.",
+};
+$("session-autonomy").addEventListener("change", async (ev) => {
+  const r = snap && snap.sessions[selected];
+  const level = ev.target.value;
+  if (!r || level === r.autonomy) return;
+  if (!confirm(`Change ${label(selected, r)} from ${r.autonomy || "default"} to ${level}?\n\n${AUTONOMY_HELP[level] || ""}`)) {
+    ev.target.value = r.autonomy || ""; return;
+  }
+  try {
+    await post(`/api/agents/${encodeURIComponent(selected)}/autonomy`, {level, text: $("message").value.trim()});
+    $("message").value = "";
+    follow.conversation = true;
+  } catch (e) { toast(`Could not change autonomy: ${e.message}`); ev.target.value = r.autonomy || ""; }
+});
+
 $("stop").addEventListener("click", async () => {
   const r = snap && snap.sessions[selected];
   if (!r || !confirm(`Ask ${label(selected, r)} to stop adding scans and finalize?`)) return;
@@ -844,8 +876,18 @@ function validateNew() {
   else { msg.textContent = "Agent runner: unknown. Could not read its heartbeat; the agent will only start if the runner is up."; msg.style.color = "var(--warn)"; }
   $("new-ok").disabled = !$("goal").value.trim() || alive === false;
 }
+function fillAutonomy() {
+  const sel = $("autonomy");
+  const a = (snap && snap.autonomy) || {levels: ["supervised", "recover", "autonomous"], default: "recover"};
+  const keep = sel.value;
+  sel.innerHTML = a.levels.map((lv) => `<option value="${esc(lv)}">${esc(lv)}</option>`).join("");
+  sel.value = a.levels.includes(keep) ? keep : a.default;
+  $("autonomy-help").textContent = AUTONOMY_HELP[sel.value] || "";
+}
+$("autonomy").addEventListener("change", () => { $("autonomy-help").textContent = AUTONOMY_HELP[$("autonomy").value] || ""; });
 $("new-agent").addEventListener("click", () => {
   $("new-error").textContent = "";
+  fillAutonomy();
   validateNew();
   dialog.showModal();
   $("goal").focus();
@@ -854,7 +896,7 @@ $("goal").addEventListener("input", validateNew);
 $("new-cancel").addEventListener("click", () => dialog.close());
 $("new-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const body = {goal: $("goal").value, budget: $("budget").value, start: $("start-queue").checked};
+  const body = {goal: $("goal").value, budget: $("budget").value, autonomy: $("autonomy").value, start: $("start-queue").checked};
   $("new-ok").disabled = true;
   try {
     let out;

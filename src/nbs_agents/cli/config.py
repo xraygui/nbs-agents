@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, fields, replace
 from typing import Any, Optional
 
 from nbs_agents.config import AGENT_LOG_TABLE, AgentLogConfig, AgentsConfig, plugin_defaults, read_config_file  # noqa: F401
+from nbs_agents.agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY
 from nbs_agents.paths import paths
 
 ASSISTANT_TABLE = "assistant"
@@ -137,6 +138,17 @@ class CliConfig(AgentsConfig):
         approved drafts, rejected ones, staff requests for drafts); empty for
         ``$NBS_REF_REVIEW_DIR`` or ``references-review`` beside the agent folder.
         Agents get it read-only.
+    autonomy : str
+        Autonomy a driver session gets unless its launch names one:
+        ``"supervised"``, ``"recover"`` (default) or ``"autonomous"`` (see the
+        beamline-steering skill). Also ``NBS_AUTONOMY``.
+    max_autonomy : str
+        The most autonomy any session may have here; launches and changes
+        above it are refused. Default ``"autonomous"``.
+    retry_limit : int
+        Repeats of failed or spoiled scans (``add --retry-of``) a driver may
+        queue without asking in one session, at ``recover`` or ``autonomous``.
+        Each scan is repeated at most once at ``recover``, twice at ``autonomous``.
     ref_catalogs : dict
         Other Tiled catalogs reference scans may come from, by name, each
         ``{"uri": ..., "path": ...}``: the ``[references.catalogs.NAME]``
@@ -173,6 +185,9 @@ class CliConfig(AgentsConfig):
     beam_map_file: str = ""
     epics_ca_addr_list: str = ""
     status_pv_timeout_s: float = 2.0
+    autonomy: str = DEFAULT_AUTONOMY
+    max_autonomy: str = "autonomous"
+    retry_limit: int = 4
 
     @classmethod
     def load(cls, path: Optional[str] = None) -> "CliConfig":
@@ -194,7 +209,26 @@ class CliConfig(AgentsConfig):
         if os.environ.get("NBS_CLI_ROLE"):
             config.role = os.environ["NBS_CLI_ROLE"]
         check_cli_role(config.role)
+        for name in ("autonomy", "max_autonomy"):
+            if getattr(config, name) not in AUTONOMY_LEVELS:
+                raise ValueError(f"[nbs_cli] {name} must be one of {', '.join(AUTONOMY_LEVELS)}")
+        if AUTONOMY_LEVELS.index(config.autonomy) > AUTONOMY_LEVELS.index(config.max_autonomy):
+            raise ValueError(f"[nbs_cli] autonomy {config.autonomy} is above max_autonomy {config.max_autonomy}")
         return config
+
+    def autonomy_allowed(self, level: str) -> None:
+        """
+        Check that sessions here may have autonomy ``level``.
+
+        Raises
+        ------
+        ValueError
+            For an unknown level, or one above ``max_autonomy``.
+        """
+        if level not in AUTONOMY_LEVELS:
+            raise ValueError(f"unknown autonomy {level!r}; use one of {', '.join(AUTONOMY_LEVELS)}")
+        if AUTONOMY_LEVELS.index(level) > AUTONOMY_LEVELS.index(self.max_autonomy):
+            raise ValueError(f"autonomy {level} is above this beamline's max_autonomy ({self.max_autonomy})")
 
     @property
     def read_only(self) -> bool:

@@ -40,7 +40,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from nbs_agents.agentlog import assistant_uid, find_assistant_post, is_assistant_record
+from nbs_agents.agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY, assistant_uid, find_assistant_post, is_assistant_record
 from ..assistant.attachments import AttachmentStore
 from ..assistant.auth import check_token
 from ..cli.core import compact_item, login_name
@@ -89,6 +89,11 @@ class MessageBody(BaseModel):
     text: str = ""
 
 
+class AutonomyBody(BaseModel):
+    level: str
+    text: str = ""
+
+
 class AskBody(MessageBody):
     thread: str = ""
     entry: Optional[float] = None
@@ -122,6 +127,7 @@ class RecheckBody(BaseModel):
 class NewAgentBody(BaseModel):
     goal: str
     budget: str = ""
+    autonomy: str = ""
     start: bool = True
     confirm_busy: bool = False
 
@@ -271,6 +277,11 @@ class WebState:
             "blocks": {},
             "read_only": bool(getattr(self.beamline.config, "read_only", False)),
             "drivers": bool(getattr(self.beamline.config, "drivers", True)),
+            "autonomy": {
+                "levels": [lv for lv in AUTONOMY_LEVELS
+                           if AUTONOMY_LEVELS.index(lv) <= AUTONOMY_LEVELS.index(self._max_autonomy())],
+                "default": getattr(self.beamline.config, "autonomy", DEFAULT_AUTONOMY),
+            },
             "kb_pending": None,
             "ref_pending": None,
             "tiles": {},
@@ -421,6 +432,21 @@ class WebState:
             raise HTTPException(400, "empty message")
         self._steerable(uid)
         return self.log.message(uid, text, source=SOURCE)
+
+    def _max_autonomy(self) -> str:
+        level = getattr(self.beamline.config, "max_autonomy", AUTONOMY_LEVELS[-1])
+        return level if level in AUTONOMY_LEVELS else AUTONOMY_LEVELS[-1]
+
+    def set_autonomy(self, uid: str, level: str, text: str = "") -> dict[str, Any]:
+        """Raise or lower a running session's autonomy; its driver reads the change as an operator message."""
+        if getattr(self.beamline.config, "read_only", False):
+            raise HTTPException(403, "this server runs with the read-only assistant role")
+        if level not in AUTONOMY_LEVELS:
+            raise HTTPException(400, f"unknown autonomy {level!r}; use one of {', '.join(AUTONOMY_LEVELS)}")
+        if AUTONOMY_LEVELS.index(level) > AUTONOMY_LEVELS.index(self._max_autonomy()):
+            raise HTTPException(403, f"autonomy {level} is above this beamline's max_autonomy ({self._max_autonomy()})")
+        self._steerable(uid)
+        return self.log.set_autonomy(uid, level, text.strip(), source=SOURCE)
 
     def request_stop(self, uid: str, text: str = "") -> dict[str, Any]:
         """Ask a running session to stop adding work and finalize."""
@@ -655,7 +681,8 @@ class WebState:
             raise HTTPException(502, f"could not reach the assistant: {exc}")
         return request
 
-    def new_agent(self, goal: str, budget: str = "", start: bool = True, confirm_busy: bool = False) -> dict:
+    def new_agent(self, goal: str, budget: str = "", start: bool = True, confirm_busy: bool = False,
+                  autonomy: str = "") -> dict:
         """
         Queue a Claude agent session that nbs-agents-runner will launch.
 
@@ -669,6 +696,8 @@ class WebState:
             Start the queue if it is idle and the block is at its head.
         confirm_busy : bool, optional
             Queue even if another Claude session is still running.
+        autonomy : str, optional
+            ``supervised``, ``recover`` or ``autonomous``; empty for ``[nbs_cli] autonomy``.
 
         Returns
         -------
@@ -680,7 +709,7 @@ class WebState:
         if getattr(self.beamline.config, "read_only", False):
             raise HTTPException(403, "this server runs with the read-only assistant role")
         try:
-            parameters = claude_launch_parameters(goal, budget)
+            parameters = claude_launch_parameters(goal, budget, autonomy)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         if self.log.runner_alive() is False:
@@ -865,13 +894,17 @@ def create_app(
     async def message(uid: str, body: MessageBody):
         return await write(state.message, uid, body.text)
 
+    @app.post("/api/agents/{uid}/autonomy")
+    async def autonomy(uid: str, body: AutonomyBody):
+        return await write(state.set_autonomy, uid, body.level, body.text)
+
     @app.post("/api/agents/{uid}/stop")
     async def stop(uid: str, body: MessageBody):
         return await write(state.request_stop, uid, body.text)
 
     @app.post("/api/agents")
     async def new_agent(body: NewAgentBody):
-        return await write(state.new_agent, body.goal, body.budget, body.start, body.confirm_busy)
+        return await write(state.new_agent, body.goal, body.budget, body.start, body.confirm_busy, body.autonomy)
 
     @app.post("/api/assistant/ask")
     async def ask(body: AskBody):

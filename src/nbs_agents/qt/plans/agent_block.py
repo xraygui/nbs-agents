@@ -5,6 +5,7 @@ from qtpy.QtWidgets import QComboBox, QFormLayout, QLabel, QLineEdit, QPlainText
 from nbs_gui.plans.base import PlanWidgetBase
 
 from ...launchers import launch_parameters, launcher_names
+from ..tabs.agent_log import autonomy_combo
 from ...queue import make_open_agent_block
 
 
@@ -41,6 +42,7 @@ class AgentBlockWidget(PlanWidgetBase):
         self._goal.setFixedHeight(70)
         self._budget = QLineEdit(self)
         self._budget.setPlaceholderText("optional, e.g. 90m or 2h")
+        self._autonomy = autonomy_combo(self)
 
         form = QFormLayout()
         form.addRow("Agent:", self._agent_combo)
@@ -50,6 +52,7 @@ class AgentBlockWidget(PlanWidgetBase):
         form.addRow("Plan kwargs (JSON):", self._plan_kwargs)
         form.addRow("Goal:", self._goal)
         form.addRow("Budget:", self._budget)
+        form.addRow("Autonomy:", self._autonomy)
         self.layout.addLayout(form)
         self.layout.addWidget(
             QLabel(
@@ -80,6 +83,7 @@ class AgentBlockWidget(PlanWidgetBase):
         self._plan_kwargs.setEnabled(is_repeat)
         self._goal.setEnabled(not is_repeat)
         self._budget.setEnabled(not is_repeat)
+        self._autonomy.setEnabled(not is_repeat)
         self.check_plan_ready()
 
     def _check_ready(self) -> bool:
@@ -93,7 +97,8 @@ class AgentBlockWidget(PlanWidgetBase):
         """
         if self._agent_combo.currentText() in launcher_names():
             try:
-                launch_parameters(self._agent_combo.currentText(), self._goal.toPlainText(), self._budget.text())
+                launch_parameters(self._agent_combo.currentText(), self._goal.toPlainText(), self._budget.text(),
+                                  self._autonomy.currentData())
             except ValueError:
                 return False
             return True
@@ -117,6 +122,7 @@ class AgentBlockWidget(PlanWidgetBase):
         self._plan_kwargs.setText('{"num": 5, "dwell": 1}')
         self._goal.clear()
         self._budget.clear()
+        self._autonomy.setCurrentIndex(0)
         self.check_plan_ready()
 
     def create_plan_items(self):
@@ -139,6 +145,7 @@ class AgentBlockWidget(PlanWidgetBase):
                 "plan_kwargs": json.loads(self._plan_kwargs.text()),
             }
         elif agent_name in launcher_names():
-            parameters = launch_parameters(agent_name, self._goal.toPlainText(), self._budget.text())
+            parameters = launch_parameters(agent_name, self._goal.toPlainText(), self._budget.text(),
+                                           self._autonomy.currentData())
 
         return make_open_agent_block(agent_name, parameters)

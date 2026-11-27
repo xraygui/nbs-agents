@@ -156,6 +156,7 @@ class BaseAgent:
         if self.agent_log is None:
             return
         params = self.parameters or {}
+        extra = {"autonomy": params["autonomy"]} if params.get("autonomy") else {}
         try:
             self.agent_log.open(
                 self.agent_uid,
@@ -165,6 +166,7 @@ class BaseAgent:
                 status="active",
                 parameters=params,
                 open_run_uid=self.open_run.uid if self.open_run is not None else None,
+                **extra,
             )
         except Exception:
             LOGGER.exception("Failed to open agent log for %s", self.agent_uid)

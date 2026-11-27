@@ -351,8 +351,14 @@ class ClaudeLauncherTests(unittest.TestCase):
         self.assertIsNone(ClaudeLauncher.from_config(CliConfig(claude_command="")))
         launcher = ClaudeLauncher.from_config(CliConfig())
         self.assertTrue(launcher.resolve_command()[0].endswith("claude-beamline"))
-        self.assertEqual(
-            claude_launch_parameters(" g ", "90m"), {"goal": "g", "launch": True, "budget": {"time_s": 5400.0}}
-        )
+        with patch.dict(os.environ, {"NBS_AUTONOMY": "recover"}):
+            self.assertEqual(
+                claude_launch_parameters(" g ", "90m"),
+                {"goal": "g", "launch": True, "autonomy": "recover", "budget": {"time_s": 5400.0}},
+            )
+            self.assertEqual(claude_launch_parameters("g", "", "autonomous")["autonomy"], "autonomous")
+            self.assertRaises(ValueError, claude_launch_parameters, "g", "", "reckless")
+        with patch.dict(os.environ, {"NBS_MAX_AUTONOMY": "recover"}):
+            self.assertRaises(ValueError, claude_launch_parameters, "g", "", "autonomous")
         self.assertRaises(ValueError, claude_launch_parameters, "  ")
         self.assertRaises(ValueError, claude_launch_parameters, "g", "later")

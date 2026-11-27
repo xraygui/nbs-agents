@@ -148,7 +148,9 @@ def test_new_agent_needs_runner_and_confirms_busy_sessions():
     res = client.post("/api/agents", json=body, headers=ORIGIN)
     assert res.json() == {"started": True, "position": 0, "item_uids": ["op", "qs", "ca"]}
     block, kwargs = bl.manager.item_add_batch.call_args
-    assert block[0][0].args[1] == {"goal": "Map the C K-edge", "launch": True, "budget": {"time_s": 7200.0}}
+    assert block[0][0].args[1] == {
+        "goal": "Map the C K-edge", "launch": True, "autonomy": "recover", "budget": {"time_s": 7200.0}
+    }
     assert kwargs == {"user": "web-user", "user_group": "primary"}
 
     bl.agent_log.open("u1", "claude", goal="g")

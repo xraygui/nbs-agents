@@ -17,6 +17,7 @@ import numpy as np
 
 from nbs_agents.agentlog import (
     ASSISTANT_POST_KINDS,
+    AUTONOMY_LEVELS,
     AgentLog,
     assistant_uid,
     find_assistant_post,
@@ -46,6 +47,8 @@ from ..reduce.metrics import SummaryContext, summarize
 LOGGER = logging.getLogger(__name__)
 
 AGENT_REASON_KEY = "agent_reason"
+# The scan a queued plan repeats (`add --retry-of`)
+AGENT_RETRY_OF_KEY = "agent_retry_of"
 ACTIVE_STATUSES = ("opening", "active")
 SENTINEL_PLANS = (OPEN_AGENT_PLAN, CLOSE_AGENT_PLAN)
 SAMPLE_LAYOUT_ENTRY_POINT = "nbs_agents.sample_layout"
@@ -109,6 +112,35 @@ def parse_since(text: str, now: float) -> float:
         return float(text)
     except ValueError:
         raise CliError(f"--since takes HH:MM, HH:MM:SS, epoch seconds or an age like 30m or 2h, not {text!r}") from None
+
+
+# What a driver may do without asking at each autonomy level: shown in `state`
+# and `wait`, so the driver sees a change at once. The beamline-steering skill
+# has the full rules; nbs-cli enforces the retry caps and the no-beam hold.
+AUTONOMY_RULES = {
+    "supervised": "Post each plan with ask and wait for a go before queueing it; repeats too.",
+    "recover": (
+        "Ask once for the plan. Then, without asking, repeat a scan spoiled by a transient glitch "
+        "(add --retry-of, once per scan) and reorder or drop your own pending items to finish the agreed plan; "
+        "note each. New samples, new kinds of scan or parameters outside the plan still need an ask."
+    ),
+    "autonomous": (
+        "The goal is the task: design, queue and adapt scans to finish it without asking, and keep the beam "
+        "busy until it is done; note each decision. Ask only for what the goal does not cover, and then say what "
+        "you will do if there is no answer."
+    ),
+}
+# How often one scan may be repeated without asking, by autonomy level
+RETRIES_PER_SCAN = {"recover": 1, "autonomous": 2}
+AUTONOMY_HOLD = (
+    "At every level, a beamline fault (no beam expected, a health alert, a device that disconnects, the same "
+    "error twice) means: hold, tell the operator with ask, and never fix it yourself."
+)
+
+
+def autonomy_view(level: str) -> dict[str, Any]:
+    """The ``autonomy`` block of ``state`` and ``wait``: the level and what it allows."""
+    return {"level": level, "allows": AUTONOMY_RULES[level], "always": AUTONOMY_HOLD}
 
 
 def is_person(config: CliConfig) -> bool:
@@ -984,6 +1016,7 @@ class Beamline:
             "agent_name": record.get("agent_name"),
             "goal": record.get("goal"),
             "status": record.get("status"),
+            "autonomy": autonomy_view(self.autonomy_of(record)),
             "opened": _iso(record.get("opened")),
             "block": block,
             "stop_in_place": split["queue_stop"] is not None,
@@ -1674,6 +1707,7 @@ class Beamline:
                 ),
                 "block_pending": len(split["block"]),
                 "stop_in_place": split["queue_stop"] is not None,
+                "autonomy": self.autonomy_of(record),
             }
             if not self.config.read_only:
                 out["operator"] = self.operator_inbox(record["agent_uid"])
@@ -1790,6 +1824,7 @@ class Beamline:
         budget_s: Optional[float] = None,
         start: bool = True,
         wait_s: float = 60,
+        autonomy: Optional[str] = None,
     ) -> dict[str, Any]:
         """
         Queue an ``open_agent`` / ``queue_stop`` / ``close_agent`` block.
@@ -1804,6 +1839,8 @@ class Beamline:
             Start the queue if the block is at its head.
         wait_s : float, optional
             Seconds to wait for the supervisor to assign the session UID.
+        autonomy : str, optional
+            The session's autonomy level; default ``[nbs_cli] autonomy``.
 
         Returns
         -------
@@ -1825,7 +1862,12 @@ class Beamline:
                 "nbs-agents-runner is not running (no heartbeat in Redis), so no session can open; "
                 "ask the operator to start it (`pixi run agent-runner` in nbs-agents)"
             )
-        params: dict[str, Any] = {"goal": goal, "driver": "nbs-cli"}
+        autonomy = autonomy or self.config.autonomy
+        try:
+            self.config.autonomy_allowed(autonomy)
+        except ValueError as exc:
+            raise CliError(str(exc)) from None
+        params: dict[str, Any] = {"goal": goal, "driver": "nbs-cli", "autonomy": autonomy}
         if budget_s:
             params["budget"] = {"time_s": float(budget_s)}
         try:
@@ -1856,7 +1898,8 @@ class Beamline:
                 record = self.agent_log.get(uid)
                 if record is None or record.get("status") != "active":
                     record = self.agent_log.open(
-                        uid, self.config.agent_name, goal=goal, budget=params.get("budget"), status="active"
+                        uid, self.config.agent_name, goal=goal, budget=params.get("budget"), status="active",
+                        autonomy=autonomy,
                     )
                 if self.config.driver:
                     record = self.agent_log.set_status(uid, record.get("status", "active"), driver=self.config.driver)
@@ -1898,9 +1941,16 @@ class Beamline:
         dry_run: bool = False,
         start: bool = True,
         agent_uid: Optional[str] = None,
+        retry_of: Optional[str] = None,
+        operator_ok: Optional[str] = None,
     ) -> dict[str, Any]:
         """
         Insert a plan before this session's ``queue_stop``.
+
+        At ``recover`` and ``autonomous`` autonomy, a repeat (``retry_of``) is
+        refused past the per-scan and per-session caps, and any plan is
+        refused while the beam map expects no beam, unless ``operator_ok``
+        quotes the operator's permission.
 
         Parameters
         ----------
@@ -1918,6 +1968,10 @@ class Beamline:
             Start the queue if it is idle at this session's stop.
         agent_uid : str, optional
             Explicit session UID.
+        retry_of : str, optional
+            The scan this one repeats (scan ID or UID as the driver knows it).
+        operator_ok : str, optional
+            The operator's words permitting this plan without beam.
 
         Returns
         -------
@@ -1967,6 +2021,13 @@ class Beamline:
                 )
             budget["left_after_s"] = round(budget["time_s"] - needed)
 
+        level = self.autonomy_of(record)
+        retry_of = str(retry_of).strip() if retry_of not in (None, "") else None
+        if retry_of:
+            self._check_retry(record, level, retry_of)
+        if not dry_run and level != "supervised" and not (operator_ok or "").strip():
+            self._hold_without_beam(level)
+
         sequence = 1 + sum(1 for e in record.get("log", []) if e.get("kind") == "add")
         out: dict[str, Any] = {
             "item": compact_item(item_dict | {"meta": {AGENT_REASON_KEY: reason, AGENT_SEQUENCE_KEY: sequence}}, est),
@@ -1986,15 +2047,98 @@ class Beamline:
             AGENT_SEQUENCE_KEY: sequence,
             AGENT_REASON_KEY: reason,
         }
+        if retry_of:
+            item.meta[AGENT_RETRY_OF_KEY] = retry_of
         response = insert_before_queue_stop(self.manager, item, uid)
         item_uid = response["item"]["item_uid"]
         out["item"]["item_uid"] = item_uid
-        self.agent_log.append(uid, "add", reason, item_uid=item_uid, plan=plan, source="nbs-cli")
+        self.agent_log.append(
+            uid, "add", reason, item_uid=item_uid, plan=plan, source="nbs-cli", retry_of=retry_of,
+            operator_ok=(operator_ok or "").strip() or None,
+        )
         out["started"] = self._maybe_start(uid) if start else False
         inbox = self.operator_inbox(uid)
         if inbox:
             out["operator"] = inbox
         return out
+
+    def autonomy_of(self, record: dict[str, Any]) -> str:
+        """A session's autonomy level: its own, else ``[nbs_cli] autonomy``, never above ``max_autonomy``."""
+        level = record.get("autonomy")
+        if level not in AUTONOMY_LEVELS:
+            level = self.config.autonomy
+        cap = self.config.max_autonomy
+        if AUTONOMY_LEVELS.index(level) > AUTONOMY_LEVELS.index(cap):
+            level = cap
+        return level
+
+    def _check_retry(self, record: dict[str, Any], level: str, retry_of: str) -> None:
+        """Refuse a repeat past the caps for ``level``; at ``supervised`` the operator's go is the cap."""
+        if level == "supervised":
+            return
+        retries = [e for e in record.get("log") or [] if e.get("kind") == "add" and e.get("retry_of")]
+        per_scan = RETRIES_PER_SCAN[level]
+        same = sum(1 for e in retries if e["retry_of"] == retry_of)
+        if same >= per_scan:
+            raise CliError(
+                f"scan {retry_of} was already repeated {same} time(s), the most {level} autonomy allows without "
+                "asking. If it failed again, treat it as a fault: hold and ask the operator."
+            )
+        if len(retries) >= self.config.retry_limit:
+            raise CliError(
+                f"this session already queued {len(retries)} repeats, its limit without asking "
+                f"([nbs_cli] retry_limit = {self.config.retry_limit}). Ask the operator before repeating more."
+            )
+
+    def _hold_without_beam(self, level: str) -> None:
+        """Refuse to queue while the beam map expects no beam (``recover`` and ``autonomous``)."""
+        try:
+            beam = self.beam()
+        except Exception:  # an unreadable beam map is not a reason to refuse; the skill says to say so
+            return
+        if beam and beam.get("expected") is False:
+            raise CliError(
+                f"no beam expected at {beam.get('endstation') or 'the endstation'} ({beam.get('reason')}). "
+                f"At {level} autonomy nbs-cli holds new plans while there is no beam: tell the operator with ask "
+                "and wait. Queue a plan anyway only with --operator-ok quoting the operator's permission, such as "
+                "their go to open a shutter."
+            )
+
+    def set_autonomy(self, level: str, reason: str = "", agent_uid: Optional[str] = None) -> dict[str, Any]:
+        """
+        Change the session's autonomy level.
+
+        A person may raise or lower it, up to ``max_autonomy``. A driver may
+        only lower its own, for example to hand control back while it waits.
+
+        Parameters
+        ----------
+        level : str
+            ``supervised``, ``recover`` or ``autonomous``.
+        reason : str, optional
+            Why, or what the driver should now do; the driver reads it.
+        agent_uid : str, optional
+            Explicit session UID.
+
+        Returns
+        -------
+        dict
+            The ``autonomy`` log entry, with ``level`` and ``previous``.
+        """
+        refuse_read_only(self.config, "autonomy")
+        try:
+            self.config.autonomy_allowed(level)
+        except ValueError as exc:
+            raise CliError(str(exc)) from None
+        record = self.find_session(agent_uid)
+        if record is None:
+            raise CliError("no open session")
+        current = self.autonomy_of(record)
+        person = is_person(self.config)
+        if not person and AUTONOMY_LEVELS.index(level) > AUTONOMY_LEVELS.index(current):
+            raise CliError(f"only a person raises a session's autonomy (it is {current}); ask the operator")
+        source = login_name() if person else "nbs-cli"
+        return self.agent_log.set_autonomy(record["agent_uid"], level, (reason or "").strip(), source=source)
 
     def remove(self, item_uid: str, reason: str, agent_uid: Optional[str] = None) -> dict[str, Any]:
         """

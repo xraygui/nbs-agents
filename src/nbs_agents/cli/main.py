@@ -25,7 +25,7 @@ from typing import Any
 
 import numpy as np
 
-from nbs_agents.agentlog import ASSISTANT_POST_KINDS, assistant_uid
+from nbs_agents.agentlog import ASSISTANT_POST_KINDS, AUTONOMY_LEVELS, assistant_uid
 from nbs_agents.tiles import SEVERITIES
 from .config import ASSISTANT_ROLE, DEFAULT_CATALOG, ROLES, CliConfig
 from .core import NO_BEAM_MAP, Beamline, CliError, refuse_read_only
@@ -270,6 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("open", parents=[common], help="open an agent session block in the queue")
     p.add_argument("--goal", required=True)
     p.add_argument("--budget", help="time budget, e.g. 2h or 45m")
+    p.add_argument("--autonomy", choices=AUTONOMY_LEVELS,
+                   help="what the driver may do without asking (default: [nbs_cli] autonomy)")
     p.add_argument("--no-start", action="store_true", help="do not start the queue")
 
     p = sub.add_parser("add", parents=[common], help="add a plan before this session's queue_stop")
@@ -278,6 +280,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reason", required=True)
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--no-start", action="store_true", help="do not start the queue")
+    p.add_argument("--retry-of", metavar="SCAN",
+                   help="the scan this repeats (scan ID or UID); capped per scan and session at recover and autonomous")
+    p.add_argument("--operator-ok", metavar="TEXT",
+                   help="the operator's words permitting this plan while no beam is expected")
 
     p = sub.add_parser("remove", parents=[common], help="remove a pending item from this session's block")
     p.add_argument("item_uid")
@@ -308,6 +314,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("tell", parents=[common], help="operator: send a message to a running agent")
     p.add_argument("text")
+
+    p = sub.add_parser("autonomy", parents=[common],
+                       help="change what the session's driver may do without asking (a person raises or lowers it; "
+                       "a driver may only lower its own)")
+    p.add_argument("level", choices=AUTONOMY_LEVELS)
+    p.add_argument("--reason", default="", help="why, or what the driver should do now; the driver reads it")
 
     p = sub.add_parser("ask-assistant", parents=[common],
                        help="operator: ask the beamline assistant a question (each question opens its own thread)")
@@ -801,7 +813,7 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
                 "use it instead of opening another"
             )
         budget = parse_duration(args.budget) if args.budget else None
-        return bl.open_session(args.goal, budget_s=budget, start=not args.no_start)
+        return bl.open_session(args.goal, budget_s=budget, start=not args.no_start, autonomy=args.autonomy)
     if cmd == "add":
         plan_args, plan_kwargs = parse_plan_params(args.params)
         return bl.add(
@@ -812,7 +824,11 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
             dry_run=args.dry_run,
             start=not args.no_start,
             agent_uid=uid,
+            retry_of=args.retry_of,
+            operator_ok=args.operator_ok,
         )
+    if cmd == "autonomy":
+        return bl.set_autonomy(args.level, args.reason, agent_uid=uid)
     if cmd == "remove":
         return bl.remove(args.item_uid, args.reason, agent_uid=uid)
     if cmd == "abort":

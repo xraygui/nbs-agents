@@ -14,6 +14,7 @@ Record schema::
         "goal": str or None,
         "status": str,          # e.g. "opening", "active", "finalizing", "closed", "failed"
         "budget": dict or None, # e.g. {"time_s": 7200}
+        "autonomy": str,        # driver sessions: "supervised", "recover" or "autonomous"
         "opened": float,        # epoch seconds
         "updated": float,
         "log": [ {"t": float, "kind": str, "text": str, ...refs}, ... ],
@@ -35,10 +36,16 @@ are messages to the agent, and a ``stop`` entry plus a top-level
 ``stop_requested`` field ask it to wrap up. ``operator_read`` holds the time of
 the newest operator entry the agent has seen.
 
+A driver session's ``autonomy`` says what the driver may do without asking
+(``AUTONOMY_LEVELS``). People change it mid-session with ``set_autonomy``,
+which also writes an ``autonomy`` entry: the driver reads it like an operator
+message.
+
 An agent that needs an answer writes a ``question`` entry with ``ask``, which
 also sets a top-level ``awaiting_input`` field (``{"t", "text", "source"}``).
-The next operator, ``finalize`` or ``close`` entry clears it, so a GUI can show
-that the agent is waiting until someone replies.
+The next operator, ``finalize``, ``close`` or ``add`` entry clears it (an
+``add`` means the driver went on without the answer), so a GUI can show that
+the agent is waiting until someone replies or it moves on.
 
 The read-only beamline assistant keeps one record per day under
 ``assistant-YYYYMMDD`` with a top-level ``kind`` of ``"assistant"``. Its
@@ -67,8 +74,13 @@ from typing import Any, Optional
 LOGGER = logging.getLogger(__name__)
 
 AGENT_LOG_TOPIC = "AGENT"
-OPERATOR_KINDS = ("operator", "stop")
-ANSWER_KINDS = OPERATOR_KINDS + ("finalize", "close")
+OPERATOR_KINDS = ("operator", "stop", "autonomy")
+# Entries that end a wait for the operator: an answer, the end of the session,
+# or the driver queueing a plan (it has moved on, so its question is no longer open)
+ANSWER_KINDS = ("operator", "stop", "finalize", "close", "add")
+# How far a driver may go without asking, least to most (see the beamline-steering skill)
+AUTONOMY_LEVELS = ("supervised", "recover", "autonomous")
+DEFAULT_AUTONOMY = "recover"
 ASSISTANT_NAME = "assistant"
 ASSISTANT_KIND = "assistant"
 ASSISTANT_POST_KINDS = ("summary", "advice", "alert", "answer")
@@ -527,6 +539,51 @@ class AgentLog:
             The appended entry.
         """
         return self.append(agent_uid, "operator", text, source=source)
+
+    def set_autonomy(
+        self, agent_uid: str, level: str, text: str = "", source: str = "operator"
+    ) -> dict[str, Any]:
+        """
+        Change a driver session's autonomy level and tell its driver.
+
+        Parameters
+        ----------
+        agent_uid : str
+            Agent session UID.
+        level : str
+            One of ``AUTONOMY_LEVELS``.
+        text : str, optional
+            Why, or what the driver should now do.
+        source : str, optional
+            Who changed it.
+
+        Returns
+        -------
+        dict
+            The appended ``autonomy`` entry, with ``level`` and ``previous``.
+
+        Raises
+        ------
+        ValueError
+            For an unknown level.
+        """
+        if level not in AUTONOMY_LEVELS:
+            raise ValueError(f"unknown autonomy {level!r}; use one of {', '.join(AUTONOMY_LEVELS)}")
+        entry: dict[str, Any] = {"t": time.time(), "kind": "autonomy", "level": level, "source": source}
+
+        def update(record):
+            if record is None:
+                record = {"agent_uid": agent_uid, "status": "unknown", "log": []}
+            previous = record.get("autonomy")
+            entry["previous"] = previous
+            words = f"Autonomy changed from {previous} to {level}" if previous else f"Autonomy set to {level}"
+            entry["text"] = f"{words}: {text}" if text else words
+            record.setdefault("log", []).append(entry)
+            record["autonomy"] = level
+            return record
+
+        self._modify(agent_uid, update)
+        return entry
 
     def request_stop(self, agent_uid: str, text: str = "", source: str = "operator") -> dict[str, Any]:
         """

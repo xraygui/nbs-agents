@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
+from ..agentlog import AUTONOMY_LEVELS, DEFAULT_AUTONOMY
 from ..constants import AGENT_OWNER_ENV
 from .resources import SCRIPTS_DIR
 from .timing import served_model_file
@@ -84,7 +85,7 @@ def requested_model(argv: list[str]) -> Optional[str]:
     return model or None
 
 
-def claude_launch_parameters(goal: str, budget: Optional[str] = None) -> dict:
+def claude_launch_parameters(goal: str, budget: Optional[str] = None, autonomy: Optional[str] = None) -> dict:
     """
     ``open_agent`` parameters for a Claude session the runner should launch.
 
@@ -94,32 +95,41 @@ def claude_launch_parameters(goal: str, budget: Optional[str] = None) -> dict:
         What the session is for. Required.
     budget : str, optional
         Time budget such as ``"90m"`` or ``"2h"``; empty for none.
+    autonomy : str, optional
+        ``supervised``, ``recover`` or ``autonomous``; empty for the
+        beamline's ``[nbs_cli] autonomy``.
 
     Returns
     -------
     dict
-        ``goal``, ``launch: True`` and, with a budget, ``budget: {"time_s": ...}``
-        (the shape ``nbs-cli open`` writes).
+        ``goal``, ``launch: True``, ``autonomy`` and, with a budget,
+        ``budget: {"time_s": ...}`` (the shape ``nbs-cli open`` writes).
 
     Raises
     ------
     ValueError
-        If the goal is empty or the budget cannot be parsed.
+        If the goal is empty, the budget cannot be parsed, or the autonomy is
+        unknown or above the beamline's ``max_autonomy``.
     """
     from ..cli.config import CliConfig
     from ..cli.main import parse_duration
 
     try:
-        drivers = CliConfig.load().drivers
+        config = CliConfig.load()
     except Exception:  # no config here (e.g. nbs-gui's account): the runner still refuses
-        drivers = True
-    if not drivers:
+        config = None
+    if config is not None and not config.drivers:
         raise ValueError("Claude agents are off on this beamline ([nbs_cli] drivers = false)")
 
     goal = (goal or "").strip()
     if not goal:
         raise ValueError("a goal is required")
-    params: dict = {"goal": goal, "launch": True}
+    autonomy = (autonomy or "").strip() or (config.autonomy if config is not None else DEFAULT_AUTONOMY)
+    if config is not None:
+        config.autonomy_allowed(autonomy)
+    elif autonomy not in AUTONOMY_LEVELS:
+        raise ValueError(f"unknown autonomy {autonomy!r}; use one of {', '.join(AUTONOMY_LEVELS)}")
+    params: dict = {"goal": goal, "launch": True, "autonomy": autonomy}
     if budget and budget.strip():
         try:
             params["budget"] = {"time_s": parse_duration(budget)}

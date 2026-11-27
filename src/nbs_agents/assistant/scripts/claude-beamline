@@ -225,9 +225,10 @@ case "$role" in
         if [[ -n "${NBS_AGENT_UID:-}" ]]; then
             prompt="Use the beamline-steering skill. Agent session ${NBS_AGENT_UID} is already open for you"
             prompt+=" with goal: ${NBS_AGENT_GOAL:-none given}. nbs-cli acts on it through NBS_AGENT_UID;"
-            prompt+=" do not run nbs-cli open. Follow the goal's own instructions on approval: if it grants a"
-            prompt+=" standing go, post your plan as a note and proceed; otherwise post the plan and ask before"
-            prompt+=" queueing anything."
+            prompt+=" do not run nbs-cli open. Its autonomy level (agent.autonomy in nbs-cli state, and in every"
+            prompt+=" wait) says what you may do without asking; follow the skill's Autonomy section for it, and"
+            prompt+=" re-read it whenever the operator changes it. A goal that grants a standing go also counts as"
+            prompt+=" the go for its first plan."
         else
             prompt="Use the beamline-steering skill. Open an nbs-cli session and wait for operator steering."
         fi
