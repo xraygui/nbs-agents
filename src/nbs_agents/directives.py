@@ -18,6 +18,7 @@ they expire. Each is a JSON value in the agent-log Redis under
                     "proposal": any},  # beamtime: also ends when the proposal changes
         "decided": {"by", "t", "source", "reason"} or None,  # confirm or reject
         "ended": {"t", "by"?, "why"} or None,                # expired or revoked
+        "settings": dict,   # only a plot setting (nbs_agents.plot_settings)
     }
 
 Every change is logged in today's main assistant record as a ``directive``
@@ -140,9 +141,11 @@ class DirectiveStore(JsonStore):
         by: str = "assistant",
         thread: Optional[str] = None,
         t: Optional[float] = None,
+        settings: Optional[dict[str, Any]] = None,
     ) -> dict[str, Any]:
         """
-        Propose a directive for a role; it waits for a person.
+        Propose a directive for a role; it waits for a person. ``settings``
+        makes it a plot setting (``nbs_agents.plot_settings``).
 
         Returns
         -------
@@ -157,6 +160,8 @@ class DirectiveStore(JsonStore):
             "proposed_t": t or time.time(), "proposed_by": by, "thread": thread,
             "expires": expires, "decided": None, "ended": None,
         }
+        if settings is not None:
+            directive["settings"] = settings
         return self._modify(directive_id, lambda current: directive)
 
     def decide(self, directive_id: str, confirm: bool, by: str, source: str = "operator",

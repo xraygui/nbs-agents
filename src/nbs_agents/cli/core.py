@@ -40,6 +40,7 @@ from ..staging import StagingError, StagingStore, check_ops, check_proposal, ref
 from .config import ASSISTANT_ROLE, AssistantConfig, CliConfig, RoleConfig
 from ..tiles import TileError, TileStore, acknowledge
 from ..threads import ThreadError, ThreadStore, open_thread
+from ..plot_settings import PlotSettingError, describe, make_settings
 from ..directives import DIRECTIVE_STATUSES, DirectiveError, DirectiveStore, decide_directive, parse_expiry, \
     log_directive, revoke_directive
 from ..reduce.metrics import SummaryContext, summarize
@@ -47,10 +48,10 @@ from ..reduce.metrics import SummaryContext, summarize
 LOGGER = logging.getLogger(__name__)
 
 # What a directive to a worker role can change: it works by fixed rules and reads
-# directives only in its occasional model calls (the plotter takes none)
+# directives only in its occasional model calls (the plotter takes plot settings instead)
 WORKER_DIRECTIVE_REACH = {
     "health": "The health role keeps its tile with fixed rules and reads directives only when it calls its model"
-              " to explain a change for the worse.",
+              " to explain a change for the worse. Say so in your answer",
 }
 
 AGENT_REASON_KEY = "agent_reason"
@@ -2406,10 +2407,52 @@ class Beamline:
         worker = self._named_role(role).worker
         if worker == "plotter":
             raise CliError(
-                f"the {role} role takes no directives: it plots every run with fixed rules (a failed or aborted run"
-                " alone, a group's runs overlaid, repeats averaged). Make any other plot yourself with nbs-reduce"
-                " plot and attach it, and tell the person the plotter cannot be directed")
+                f"the {role} role takes no free-text directives: it plots every run with fixed rules (a failed or"
+                " aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots, propose a"
+                " plot setting (nbs-cli plot-setting propose); for a one-off plot, use nbs-reduce plot yourself")
         reach = WORKER_DIRECTIVE_REACH.get(worker)
+        return self._propose_directive(role, text, expires, note=reach)
+
+    def plot_setting_propose(self, scope: str, options: dict[str, Any], why: str = "", expires: str = "beamtime",
+                             role: Optional[str] = None) -> dict[str, Any]:
+        """
+        Propose a plot setting: options the plotter uses for ``nbs-reduce
+        plot`` on the runs in a scope (the chat role only). It waits for a
+        person to confirm it, like a directive.
+
+        Parameters
+        ----------
+        scope : str
+            ``group:NAME``, ``repeat:UID``, ``plan:NAME[@SAMPLE]`` or ``all``.
+        options : dict
+            ``signal`` (list), ``norm`` (``none`` for no normalization), ``x``,
+            ``kind``, ``average`` (bool), ``exclude`` (runs); None for unset.
+        why : str, optional
+            What the person asked for.
+        expires : str, optional
+            As for ``directive propose``.
+        role : str, optional
+            The plotter role; the only one if omitted.
+        """
+        self._refuse_unless_chat_role("plot-setting propose")
+        plotters = [name for name, r in self.assistant.resolved_roles().items() if r.worker == "plotter"]
+        if role is None:
+            if len(plotters) != 1:
+                raise CliError(f"name the plotter role with --role (plotter roles: {plotters or 'none'})")
+            role = plotters[0]
+        elif role not in plotters:
+            raise CliError(f"{role!r} is not a plotter role (plotter roles: {plotters or 'none'})")
+        try:
+            settings = make_settings(scope, options, why)
+        except PlotSettingError as exc:
+            raise CliError(str(exc)) from exc
+        return self._propose_directive(
+            role, describe(settings), expires, settings=settings,
+            note="once confirmed, the plotter re-plots the newest run in scope with it and uses it for the next runs",
+        )
+
+    def _propose_directive(self, role: str, text: str, expires: str, settings: Optional[dict[str, Any]] = None,
+                           note: Optional[str] = None) -> dict[str, Any]:
         now = time.time()
         proposal = None
         if expires.strip() == "beamtime":
@@ -2421,7 +2464,7 @@ class Beamline:
             when = parse_expiry(expires, now, proposal, self.assistant.beamtime_s)
             thread = os.environ.get("NBS_ASSISTANT_THREAD") or None
             directive = DirectiveStore.for_agent_log(self.agent_log).propose(
-                role, text, when, by=ASSISTANT_ROLE, thread=thread, t=now,
+                role, text, when, by=ASSISTANT_ROLE, thread=thread, t=now, settings=settings,
             )
         except DirectiveError as exc:
             raise CliError(str(exc)) from exc
@@ -2438,10 +2481,10 @@ class Beamline:
                 )
             except ThreadError:
                 pass
-        note = "a person must confirm it (web UI, or nbs-cli directive confirm ID); tell them in your answer"
-        if reach:
-            note += f". {reach} Say so in your answer"
-        return {"directive": directive, "note": note}
+        out = "a person must confirm it (web UI, or nbs-cli directive confirm ID); tell them in your answer"
+        if note:
+            out += f". {note}"
+        return {"directive": directive, "note": out}
 
     def directive_list(self, role: Optional[str] = None, all_: bool = False) -> list[dict[str, Any]]:
         """Directives waiting for a person and active ones (every one with ``all_``), oldest first."""

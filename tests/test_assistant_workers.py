@@ -128,6 +128,23 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(weak_signals(summary_out(problems=["clipped"])), [])
 
 
+class PlotSettingTests(unittest.TestCase):
+    def test_scope_options_and_matching(self):
+        from nbs_agents.plot_settings import excluded, matches, option_args, parse_scope
+        self.assertEqual(parse_scope("plan:c_xas@U5"), {"kind": "plan", "plan": "c_xas", "sample": "U5"})
+        self.assertEqual(parse_scope("repeat:abc"), {"kind": "series", "series": "repeat", "name": "abc"})
+        run = {"uid": "af205cd1-xx", "scan_id": 15, "plan": "c_xas", "sample": "U5",
+               "series": [("group", "eslit"), "group eslit"]}
+        self.assertTrue(matches(parse_scope("group:eslit"), run))
+        self.assertFalse(matches(parse_scope("repeat:eslit"), run))
+        self.assertTrue(matches(parse_scope("plan:c_xas@U5"), run))
+        self.assertFalse(matches(parse_scope("plan:c_xas@U6"), run))
+        self.assertTrue(all(excluded(run, [x]) for x in ("15", "af205cd1", "af205cd1-xx")))
+        self.assertFalse(excluded(run, ["af2", "16"]))
+        self.assertEqual(option_args({"signal": ["a"], "norm": "none", "average": False}),
+                         ["--signal", "a", "--norm", "none"])
+
+
 class PlotterTests(WorkerTestCase):
     def test_a_run_is_plotted_without_a_model_call(self):
         self.agent.on_run_stop(xas_run("r1", 1))
@@ -218,6 +235,71 @@ class PlotterTests(WorkerTestCase):
         self.assertEqual(self.overlays()[-1][1:3], ["e1", "e3"])
         self.assertTrue(self.overlays()[-1][self.overlays()[-1].index("-o") + 1].endswith("-series.png"))
         self.assertIn("2 runs in its series (group U5-C-eslit-series)", self.tiles.get("plotter")["message"])
+
+    def confirm_setting(self, scope, **options):
+        from nbs_agents.directives import DirectiveStore
+        from nbs_agents.plot_settings import make_settings, describe
+        store = DirectiveStore.for_agent_log(self.log)
+        settings = make_settings(scope, options, "asked")
+        d = store.propose("plotter", describe(settings), {"kind": "duration", "until": time.time() + 3600},
+                          settings=settings, t=time.time() + len(store.all()))
+        return store.decide(d["id"], True, "jamie")
+
+    def plots(self):
+        return [c for c in self.reduce.calls if c[0] == "plot"]
+
+    def test_a_plot_setting_changes_the_plot_command_for_its_scope(self):
+        def grouped(uid, n, group="G"):
+            run = xas_run(uid, n)
+            run.start.update(group_name=group)
+            return run
+
+        self.agent.tick()  # the plotter notes the settings already active
+        setting = self.confirm_setting("group:G", norm="none", kind="ratio", average=True, exclude=["12"])
+        for uid, n in (("g1", 11), ("g2", 12), ("g3", 13)):
+            self.agent.on_run_stop(grouped(uid, n))
+        summary = [c for c in self.reduce.calls if c[0] == "summary"][-1]
+        self.assertEqual(summary[-2:], ["--norm", "none"])
+        series = self.plots()[-2]
+        self.assertEqual(series[1:3], ["g1", "g3"])  # scan 12 left out
+        self.assertEqual(series[series.index("--kind") + 1], "ratio")
+        self.assertIn("--average", series)
+        self.assertEqual(series[series.index("--norm") + 1], "none")
+        tile = self.tiles.get("plotter")["message"]
+        self.assertIn(f"plot settings {setting['id']}", tile)
+        # Scan 12 itself was plotted alone
+        alone = [c for c in self.plots() if c[1] == "g2" and c[2] == "--kind"]
+        self.assertTrue(alone)
+        # Another group is untouched
+        self.agent.on_run_stop(grouped("h1", 14, group="H"))
+        self.assertNotIn("--average", self.plots()[-2])
+        self.assertEqual(self.plots()[-2][self.plots()[-2].index("--kind") + 1], "normalized")
+
+    def test_a_series_setting_beats_a_plan_setting(self):
+        from nbs_agents.plot_settings import effective
+        self.confirm_setting("plan:c_xas", norm="i1", kind="raw")
+        self.confirm_setting("group:G", norm="none")
+        run = {"plan": "c_xas", "series": [("group", "G"), "group G"]}
+        options, used = effective(self.plotter.settings(), run)
+        self.assertEqual((options["norm"], options["kind"], len(used)), ("none", "raw", 2))
+        options, used = effective(self.plotter.settings(), {"plan": "other", "series": [("group", "X"), ""]})
+        self.assertEqual((options, used), ({}, []))
+
+    def test_a_confirmed_setting_replots_the_newest_run_in_scope(self):
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.agent.on_run_stop(xas_run("r2", 2))
+        self.agent.tick()
+        before = len(self.plots())
+        setting = self.confirm_setting("plan:c_xas", norm="none")
+        self.agent.tick()
+        replots = self.plots()[before:]
+        self.assertEqual(replots[0][1:3], ["r1", "r2"])
+        self.assertIn("none", replots[0])
+        self.assertTrue(replots[0][replots[0].index("-o") + 1].endswith("-replot.png"))
+        self.assertIn(f"re-plotted for plot setting {setting['id']}", self.tiles.get("plotter")["message"])
+        # Once only
+        self.agent.tick()
+        self.assertEqual(len(self.plots()), before + 2)
 
     def test_a_repeat_that_does_not_match_is_flagged(self):
         self.reduce.mismatch = ["run r2"]

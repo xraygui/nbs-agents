@@ -6,7 +6,7 @@ Every command prints one JSON document on stdout. Errors print
 
 ``--role assistant`` (or ``NBS_CLI_ROLE=assistant``) makes the client
 read-only: only the read verbs, ``post``, ``role``, ``thread``,
-``directive propose`` and ``staging propose``/``withdraw`` (proposals a
+``directive propose``, ``plot-setting propose`` and ``staging propose``/``withdraw`` (proposals a
 person accepts in nbs-gui) work.
 ``NBS_CLI_ROLE=assistant:NAME`` (set by the runner, never by ``--role``) is
 the assistant's headless role NAME: read-only too, and ``post`` writes only
@@ -359,6 +359,28 @@ def build_parser() -> argparse.ArgumentParser:
         q.add_argument("id")
         if action != "confirm":
             q.add_argument("--reason", default="")
+    p = sub.add_parser("plot-setting", parents=[common],
+                       help="saved options for the plotter's nbs-reduce plot: the manager proposes, a person confirms")
+    plot = p.add_subparsers(dest="plot_setting_command", required=True)
+    q = plot.add_parser("propose", parents=[common],
+                        help="assistant chat role: propose plot options for a series, a plan's runs or every run")
+    q.add_argument("--scope", required=True, metavar="SCOPE",
+                   help="group:NAME or repeat:UID (one series), plan:NAME or plan:NAME@SAMPLE, or all")
+    q.add_argument("--signal", action="append", metavar="KEY", help="signal key; repeat for several")
+    q.add_argument("--norm", metavar="KEY", help="normalization key, or none for no normalization")
+    q.add_argument("--x", metavar="KEY", help="axis key")
+    q.add_argument("--kind", choices=("ratio", "normalized", "raw"), help="what the tile's plot shows")
+    avg = q.add_mutually_exclusive_group()
+    avg.add_argument("--average", dest="average", action="store_true", default=None,
+                     help="draw the series' average (the default for repeats)")
+    avg.add_argument("--no-average", dest="average", action="store_false",
+                     help="overlay the series without an average (the default for groups)")
+    q.add_argument("--exclude", action="append", metavar="RUN", help="leave this run (uid or scan id) out of the series")
+    q.add_argument("--why", default="", help="what the person asked for")
+    q.add_argument("--role", dest="plot_role", help="the plotter role (default: the only one)")
+    q.add_argument("--expires", default="beamtime",
+                   help="beamtime (default: until the proposal changes), a duration (12h, 3d) or a date (YYYY-MM-DD)")
+    plot.add_parser("list", parents=[common], help="proposed and active plot settings")
     p = sub.add_parser("staging", parents=[common],
                        help="nbs-gui's shared staging queue: read it, check plans, propose changes a person accepts")
     staging = p.add_subparsers(dest="staging_command", required=True)
@@ -873,6 +895,11 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
         if args.directive_command == "list":
             return bl.directive_list(role=args.directive_role, all_=args.all)
         return bl.directive_decide(args.id, args.directive_command, reason=getattr(args, "reason", ""))
+    if cmd == "plot-setting":
+        if args.plot_setting_command == "propose":
+            options = {name: getattr(args, name) for name in ("signal", "norm", "x", "kind", "average", "exclude")}
+            return bl.plot_setting_propose(args.scope, options, why=args.why, expires=args.expires, role=args.plot_role)
+        return [d for d in bl.directive_list() if d.get("settings")]
     if cmd == "staging":
         if args.staging_command == "show":
             return bl.staging_proposal(args.proposal) if args.proposal else bl.staging_show()

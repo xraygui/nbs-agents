@@ -40,6 +40,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from nbs_agents.plot_settings import effective, excluded
 from nbs_agents.tiles import TileStore
 
 from .attachments import AttachmentStore
@@ -102,6 +103,21 @@ def key_args(choice: Optional[dict[str, Any]]) -> list[str]:
         args += ["--signal", str(signal)]
     norm = choice.get("norm")
     args += ["--norm", str(norm) if norm else "none"]
+    return args
+
+
+def setting_args(choice: Optional[dict[str, Any]], options: dict[str, Any]) -> list[str]:
+    """
+    ``--signal``/``--norm`` arguments from a kept keys choice with a plot
+    setting's ``signal`` and ``norm`` over it. A key the setting leaves out
+    and no choice names is left to nbs-reduce's rules.
+    """
+    signal = options.get("signal") or (choice or {}).get("signal") or []
+    args = [a for s in signal for a in ("--signal", str(s))]
+    if options.get("norm"):
+        args += ["--norm", options["norm"]]
+    elif choice:
+        args += ["--norm", str(choice.get("norm") or "none")]
     return args
 
 
@@ -198,6 +214,11 @@ class Plotter:
         # Each series' plotted runs (series_key), newest last, and the last run's series
         self.series: dict[tuple, list[str]] = {}
         self.last_series: Optional[tuple] = None
+        # Each series' name, and the facts of recent runs (for exclude and re-plots)
+        self.labels: dict[tuple, str] = {}
+        self.runs: dict[str, dict[str, Any]] = {}
+        # Plot settings already seen active (None until the first check)
+        self.seen_settings: Optional[set] = None
         self._thread: Optional[threading.Thread] = None
 
     @property
@@ -231,6 +252,38 @@ class Plotter:
         """Do one event (on the worker thread, or directly in tests)."""
         if event["kind"] == "run":
             self.plot_run(event["run"])
+        elif event["kind"] == "replot":
+            self.plot_run(event["run"], replot=event.get("setting"))
+
+    # ----------------------------------------------------------- settings
+
+    def settings(self) -> list[dict[str, Any]]:
+        """The role's active plot settings (directives with ``settings``)."""
+        try:
+            return [d for d in self.agent.directives.active(self.state.name) if isinstance(d.get("settings"), dict)]
+        except Exception:
+            LOGGER.exception("Plotter %s could not read its plot settings", self.state.name)
+            return []
+
+    def check_settings(self) -> None:
+        """
+        Re-plot the newest run in scope of each plot setting confirmed since
+        the last check, so its effect shows at once. The first check only
+        notes the ones already active.
+        """
+        active = self.settings()
+        ids = {d["id"] for d in active}
+        if self.seen_settings is None:
+            self.seen_settings = ids
+            return
+        new = [d for d in active if d["id"] not in self.seen_settings]
+        self.seen_settings = ids
+        for setting in new:
+            for run in reversed(list(self.runs.values())):
+                options, used = effective([setting], run)
+                if used:
+                    self.submit({"kind": "replot", "run": run, "setting": setting["id"]})
+                    break
 
     def add_to_series(self, run: dict[str, Any]) -> tuple[list[str], str, tuple]:
         """Put a run in its series; the series' runs to plot (at most ``plot_runs``), its name and its key."""
@@ -240,6 +293,7 @@ class Plotter:
         if key[0] == "same" and key != self.last_series:
             self.series.pop(key, None)
         self.last_series = key
+        self.labels[key] = label
         members = self.series.setdefault(key, [])
         if run["uid"] not in members:
             members.append(run["uid"])
@@ -303,7 +357,13 @@ class Plotter:
                 return status, out
             self.sleep(RETRY_S)
 
-    def plot_run(self, run: dict[str, Any]) -> None:
+    def remember_run(self, run: dict[str, Any]) -> None:
+        self.runs.pop(run["uid"], None)
+        self.runs[run["uid"]] = run
+        while len(self.runs) > 200:
+            self.runs.pop(next(iter(self.runs)))
+
+    def plot_run(self, run: dict[str, Any], replot: Optional[str] = None) -> None:
         """
         Reduce and plot one finished run, or ask the model for keys.
 
@@ -311,14 +371,23 @@ class Plotter:
         ----------
         run : dict
             Run facts (``run_facts``) with ``data_keys``.
+        replot : str, optional
+            The plot setting whose confirmation asked for this re-plot; the
+            run's series is plotted again as it stands.
         """
         if not run.get("points"):
             return
         uid = run["uid"]
+        if not replot:
+            self.remember_run(run)
+        options, used = effective(self.settings(), run)
         key = cache_key(run.get("plan"), run.get("data_keys"))
         choice = self.choice(key)
-        status, summary = self._reduce(["summary", uid] + key_args(choice), retry=True)
-        if status == AMBIGUOUS_STATUS:
+        x_args = ["--x", options["x"]] if options.get("x") else []
+        status, summary = self._reduce(["summary", uid] + setting_args(choice, options) + x_args, retry=True)
+        if options.get("signal") or options.get("norm"):
+            choice = {"signal": options.get("signal"), "norm": options.get("norm")}  # a person chose; ask no model
+        if status == AMBIGUOUS_STATUS and not options.get("signal"):
             self.ask_for_keys(run, key, f"nbs-reduce could not settle the keys: {summary.get('error')}", summary)
             return
         if status != 0:
@@ -329,25 +398,34 @@ class Plotter:
             self.ask_for_keys(run, key, "the signal nbs-reduce chose shows nothing: " + ", ".join(weak), summary)
             return
         keys = summary.get("keys") or {}
-        chosen = key_args({"signal": keys.get("signal"), "norm": keys.get("norm")})
+        chosen = setting_args({"signal": keys.get("signal"), "norm": keys.get("norm")}, options) + x_args
         status_text = run.get("status")
         finished = status_text not in ("fail", "abort")
-        if finished:
-            members, label, series = self.add_to_series(run)
-        else:
-            # A run that failed or was aborted is plotted alone and joins no series
+        set_aside = excluded(run, options.get("exclude"))
+        if not finished or set_aside:
+            # A run that failed or was aborted, or that a setting leaves out, is plotted alone and joins no series
             members, label, series = [uid], "", ()
+        elif replot:
+            series = tuple((run.get("series") or [("same",)])[0])
+            members, label = list(self.series.get(series) or [uid]), self.labels.get(series, "")
+        else:
+            members, label, series = self.add_to_series(run)
+        left_out = [m for m in members if m != uid and excluded(self.runs.get(m, {"uid": m}), options.get("exclude"))]
+        members = [m for m in members if m not in left_out]
         name = f"scan{run.get('scan_id') or uid[:8]}"
         figures, failed, mismatch = [], [], []
-        if len(members) > 1 and series and series[0] == "group":
+        kind = options.get("kind") or "normalized"
+        average = options.get("average")
+        if average is None:
             # A group's runs differ on purpose (a setting, a dose): overlay them, no average
-            first = (f"{len(members)} runs ({label}) overlaid", members, "normalized", [])
-        elif len(members) > 1:
-            first = (f"{len(members)} runs ({label}) with their average", members, "normalized", ["--average"])
+            average = len(members) > 1 and not (series and series[0] == "group")
+        if len(members) > 1:
+            first = (f"{len(members)} runs ({label}) " + ("with their average" if average else "overlaid"),
+                     members, kind, ["--average"] if average else [])
         else:
-            first = ("normalized", members, "normalized", [])
+            first = (kind, members, kind, [])
         for what, uids, kind, extra in (first, ("raw signal and norm", [uid], "raw", [])):
-            out_file = f"{PLOTS_DIR}/{name}-{kind}{'-series' if len(uids) > 1 else ''}.png"
+            out_file = f"{PLOTS_DIR}/{name}-{kind}{'-series' if len(uids) > 1 else ''}{'-replot' if replot else ''}.png"
             status, plotted = self._reduce(["plot"] + uids + ["--kind", kind, "-o", out_file] + extra + chosen)
             if status != 0:
                 LOGGER.warning("Plotter %s: %s plot of %s failed: %s", self.state.name, kind, uid, plotted.get("error"))
@@ -374,12 +452,22 @@ class Plotter:
         if not finished:
             line += f"; exit status {status_text}, so left out of its series"
             severity = "info" if severity == "ok" else severity
+        elif set_aside:
+            line += "; a plot setting leaves it out of its series"
+        if left_out:
+            line += f"; left out {', '.join(str(self.runs.get(m, {}).get('scan_id') or m[:8]) for m in left_out)}"
+        if used:
+            line += f"; plot settings {', '.join(used)}"
+        if replot:
+            line = f"re-plotted for plot setting {replot}: " + line
         tile = line + (f"; flags: {', '.join(flags)}" if flags else "") + (f"; weak: {', '.join(weak)}" if weak else "")
         if mismatch:
             tile += f"; repeats that do not match the others: {', '.join(mismatch)}"
         tile += "".join(f"; {f}" for f in failed)
         text = tile + "".join(f"\n\n![{what}](att:{att})" for what, att in figures)
         self.post(severity, tile, text, [uid], figures[0][1] if figures else None)
+        if replot:
+            return  # its flags went out when it was first plotted
         events = [("flag", f"{line}: reducer flag {flag}", [uid]) for flag in flags]
         if mismatch:
             events.append(("flag", f"{line}: repeats that do not match the others: {', '.join(mismatch)}", members))

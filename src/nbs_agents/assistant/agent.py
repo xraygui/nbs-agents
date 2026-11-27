@@ -1026,7 +1026,8 @@ class AssistantAgent(BaseAgent):
         """
         Periodic work: day rollover, heartbeat, operator questions, role
         requests, the end of a group when the queue goes idle, digests, the
-        hourly check-in, directive expiry, thread calls and call timeouts.
+        hourly check-in, directive expiry, re-plots for new plot settings, thread calls
+        and call timeouts.
         """
         with self._lock:
             self._roll_day()
@@ -1036,6 +1037,8 @@ class AssistantAgent(BaseAgent):
             self._check_digest()
             self._check_quiet_hour()
             self._check_directives()
+            for plotter in self.plotters.values():
+                plotter.check_settings()
             self._check_timeout()
             self._dispatch()
             self._check_threads()
@@ -1711,10 +1714,15 @@ class AssistantAgent(BaseAgent):
             f" `{folder}/directive.md`, then `nbs-cli directive propose ROLE --file {folder}/directive.md"
             " --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in"
             " your answer that you proposed it and what it would change.",
-            "- Never propose a directive for the plotter role: it plots by fixed rules (a failed or aborted run"
-            " alone, a group's runs overlaid, repeats averaged) and follows no directives. For any other plot,"
-            " make it yourself with `nbs-reduce plot` and attach it. The health role also works by fixed rules;"
-            " a directive reaches it only when it calls its model to explain a change.",
+            "- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or"
+            " aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a"
+            " plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the"
+            " plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with"
+            " `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K]"
+            " [--norm K|none] [--x K] [--kind ratio|normalized|raw] [--average|--no-average] [--exclude RUN]"
+            " --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it."
+            " The health role also works by fixed rules; a directive reaches it only when it calls its model to"
+            " explain a change.",
             f"- Keep scratch files for this thread under `{folder}/`.",
         ]
         return "\n".join(lines)

@@ -486,11 +486,33 @@ class DirectiveTests(ManagerCase):
         with self.assertRaisesRegex(CliError, "--expires"):
             self.propose("integrity", "x", "--expires", "soon")
 
-    def test_the_plotter_takes_no_directives(self):
+    def test_the_plotter_takes_plot_settings_not_directives(self):
         self.assertNotIn("fixed rules", self.propose("integrity", "x")["note"])
-        with self.assertRaisesRegex(CliError, "takes no directives"):
+        with self.assertRaisesRegex(CliError, "no free-text directives.*plot-setting propose"):
             self.propose("plotter", "Leave out failed runs; do not average the eslit series")
         self.assertEqual(DirectiveStore.for_agent_log(self.log).listing("plotter", ("proposed",)), [])
+
+        def plot_setting(*argv):
+            with patch.dict(os.environ, {"NBS_ASSISTANT_THREAD": ""}):
+                return run_command(self.cli("assistant"), build_parser().parse_args(["plot-setting", *argv]))
+
+        out = plot_setting("propose", "--scope", "group:U5-C-eslit-series", "--norm", "none", "--no-average",
+                           "--exclude", "15", "--why", "do not normalize by i0")
+        directive = out["directive"]
+        self.assertEqual((directive["role"], directive["status"]), ("plotter", "proposed"))
+        self.assertEqual(directive["settings"]["scope"], {"kind": "series", "series": "group", "name": "U5-C-eslit-series"})
+        self.assertEqual(directive["settings"]["options"], {"norm": "none", "average": False, "exclude": ["15"]})
+        self.assertIn("plot setting for group U5-C-eslit-series: --norm none; no average; leave out 15", directive["text"])
+        self.assertIn("re-plots", out["note"])
+        self.assertEqual([d["id"] for d in self.run_cli(self.cli(), "plot-setting", "list")], [directive["id"]])
+        for argv, message in ((["--scope", "sample:x", "--norm", "none"], "--scope takes"),
+                              (["--scope", "all"], "at least one option"),
+                              (["--scope", "all", "--norm", "none", "--role", "integrity"], "not a plotter role")):
+            with self.subTest(argv=argv), self.assertRaisesRegex(CliError, message):
+                plot_setting("propose", *argv)
+        with self.assertRaisesRegex(CliError, "chat role"):
+            run_command(self.cli("assistant:integrity"),
+                        build_parser().parse_args(["plot-setting", "propose", "--scope", "all", "--norm", "none"]))
 
     def test_expiry(self):
         store = DirectiveStore.for_agent_log(self.log)
