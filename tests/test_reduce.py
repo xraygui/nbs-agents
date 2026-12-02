@@ -99,12 +99,14 @@ def write_run(writer, scan_id, sample, columns, screen="out", plan="c_xas", hint
         writer("event", base.compose_event(data=values, timestamps={k: time.time() for k in values}))
     for name, events in ((staged or {}).get("streams") or {}).items():
         devices = sorted({d for event in events for d in event["devices"]})
-        keys = {"staged_baseline_status": {"dtype": "string", "shape": [], "source": "staged"}}
+        keys = {}
+        if all("status" in event for event in events):
+            keys["staged_baseline_status"] = {"dtype": "string", "shape": [], "source": "staged"}
         keys |= {f"{d}_image": {"dtype": "number", "shape": [], "source": "staged"} for d in devices}
         stream = bundle.compose_descriptor(name=name, data_keys=keys, object_keys={name: list(keys)})
         writer("descriptor", stream.descriptor_doc)
         for event in events:
-            values = {"staged_baseline_status": event["status"]} | {f"{d}_image": 1.0 for d in event["devices"]}
+            values = ({"staged_baseline_status": event["status"]} if "status" in event else {}) | {f"{d}_image": 1.0 for d in event["devices"]}
             writer("event", stream.compose_event(data=values, timestamps={k: time.time() for k in values}))
     writer("stop", bundle.compose_stop())
     return bundle.start_doc["uid"]
@@ -163,6 +165,12 @@ def tiled_runs(tmp_path_factory):
     uids["opted_out"] = write_run(
         writer, 10, "STD", {"i0": i0, "sc": sc},
         staged={"start": {"devices": [], "skipped": {}, "opted_out": True}, "streams": {}})
+    # 11, 12: a staged stream without its status key, and one with no events
+    uids["staged_no_status"] = write_run(
+        writer, 11, "STD", {"i0": i0, "sc": sc},
+        staged={"start": start, "streams": {"staged_baseline": [{"devices": ["bar_cam"]}] * 2}})
+    uids["staged_empty"] = write_run(
+        writer, 12, "STD", {"i0": i0, "sc": sc}, staged={"start": start, "streams": {"staged_baseline": []}})
     yield uri, uids
     server.close()
 
@@ -246,6 +254,19 @@ def test_staged_baseline_bad_status_is_flagged(config_file, capsys):
 def test_staged_baseline_missing_end_frame_is_flagged(config_file, capsys):
     assert staged_flags(capsys, 8) == ["staged_baseline: bar_cam: read failed: RuntimeError: x"]
     assert staged_flags(capsys, 9) == ["staged_baseline: bar_cam missing end frame"]
+
+
+def test_unreadable_staged_stream_is_flagged_not_fatal(config_file, capsys):
+    for scan_id in (11, 12):
+        flags = staged_flags(capsys, scan_id)
+        assert any(f.startswith("staged_baseline: staged_baseline unreadable: ") for f in flags), flags
+
+
+def test_unreadable_stream_keeps_the_rest_of_the_summary(config_file, capsys):
+    _, good = reduce(capsys, "summary", "5")
+    _, bad = reduce(capsys, "summary", "11")
+    assert bad["signals"] == good["signals"]
+    assert [f for f in good["flags"] if not f.startswith("staged_baseline")] == []
 
 
 def test_run_without_staged_baseline_has_no_flag(config_file, capsys):

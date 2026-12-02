@@ -231,13 +231,21 @@ class Run:
         problems = [f"{dev} missing ({reason})" for dev, reason in skipped.items()]
         frames: dict[str, int] = {}
         for name in STAGED_STREAMS:
-            keys, statuses = self._staged_stream(name)
+            try:
+                keys, statuses = self._staged_stream(name)
+            except Exception as exc:
+                problems.append(f"{name} unreadable: {type(exc).__name__}: {exc}")
+                continue
             for status in statuses:
                 for entry in status.split("; "):
                     if entry and entry != "ok" and entry not in problems:
                         problems.append(entry)
             for dev in record.get("devices") or []:
-                if any(k.startswith(f"{dev}_") for k in keys):
+                # the image key names the device exactly (cam vs cam_2); a prefix only if it has none
+                if f"{dev}_image" in keys or (
+                    not any(k.endswith("_image") and k[:-6] == dev for k in keys)
+                    and any(k.startswith(f"{dev}_") for k in keys if k != STAGED_STATUS)
+                ):
                     frames[dev] = frames.get(dev, 0) + len(statuses)
         for dev in record.get("devices") or []:
             if frames.get(dev, 0) < 2 and not any(p.startswith(f"{dev}:") for p in problems):
