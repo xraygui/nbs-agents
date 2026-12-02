@@ -106,7 +106,8 @@ def summary(run: Run, keys: dict[str, Any], config: ReduceConfig) -> dict[str, A
         ``signals``: per signal, the edge metrics (``edge_metrics``), the
         baseline metrics (``baseline_metrics``) and ``flags``; ``norm``: the
         normalization's check and ``drop`` (minimum over median); ``flags``:
-        every flag, as ``"sc/i0: inverted_edge"``. A flag marks a run as
+        every flag, as ``"sc/i0: inverted_edge"`` (staged-baseline camera problems
+        as ``"staged_baseline: bar_cam missing (disconnected)"``). A flag marks a run as
         surprising; it does not say why.
     """
     out: dict[str, Any] = {"signals": {}, "flags": []}
@@ -143,6 +144,7 @@ def summary(run: Run, keys: dict[str, Any], config: ReduceConfig) -> dict[str, A
         entry["flags"] = flags
         out["signals"][name] = entry
         out["flags"] += [f for f in flags if f not in out["flags"]]
+    out["flags"] += [f"staged_baseline: {p}" for p in run.staged_baseline_problems()]
     return out
 
 

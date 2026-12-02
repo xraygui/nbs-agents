@@ -61,8 +61,13 @@ def step(energy, height=1.0, width=1.0):
     return height * (0.5 + 0.5 * np.tanh((energy - E0) / width))
 
 
-def write_run(writer, scan_id, sample, columns, screen="out", plan="c_xas", hint=None):
-    """Write one run: primary stream over ENERGY and a two-reading baseline."""
+def write_run(writer, scan_id, sample, columns, screen="out", plan="c_xas", hint=None, staged=None):
+    """
+    Write one run: primary stream over ENERGY and a two-reading baseline.
+
+    ``staged`` adds staged-baseline records: ``{"start": <start key>, "streams": {name: [event, ...]}}``
+    where an event is ``{"status": str, "devices": [names with a frame in it]}``.
+    """
     from event_model import compose_run
 
     hint = hint or [k for k in columns]
@@ -70,7 +75,7 @@ def write_run(writer, scan_id, sample, columns, screen="out", plan="c_xas", hint
         "plan_name": plan, "scan_id": scan_id, "sample_name": sample, "scantype": "xas", "edge": "C",
         "hints": {"dimensions": [[["en_energy"], "primary"]]},
         "detectors": [k for k in columns], "motors": ["en"],
-    })
+    } | ({"staged_baseline": staged["start"]} if staged else {}))
     writer("start", bundle.start_doc)
     data_keys = {"en_energy": {"dtype": "number", "shape": [], "source": f"PV:{PV}", "object_name": "en", "units": "eV"}}
     for key in columns:
@@ -92,6 +97,15 @@ def write_run(writer, scan_id, sample, columns, screen="out", plan="c_xas", hint
     for current in (400.0, 399.0):
         values = {"ring_current": current, "beam_map_screen_status": screen}
         writer("event", base.compose_event(data=values, timestamps={k: time.time() for k in values}))
+    for name, events in ((staged or {}).get("streams") or {}).items():
+        devices = sorted({d for event in events for d in event["devices"]})
+        keys = {"staged_baseline_status": {"dtype": "string", "shape": [], "source": "staged"}}
+        keys |= {f"{d}_image": {"dtype": "number", "shape": [], "source": "staged"} for d in devices}
+        stream = bundle.compose_descriptor(name=name, data_keys=keys, object_keys={name: list(keys)})
+        writer("descriptor", stream.descriptor_doc)
+        for event in events:
+            values = {"staged_baseline_status": event["status"]} | {f"{d}_image": 1.0 for d in event["devices"]}
+            writer("event", stream.compose_event(data=values, timestamps={k: time.time() for k in values}))
     writer("stop", bundle.compose_stop())
     return bundle.start_doc["uid"]
 
@@ -124,6 +138,31 @@ def tiled_runs(tmp_path_factory):
     screen = (0.1 + step(ENERGY)) * i0
     uids["blocked"] = write_run(writer, 4, "STD", {"i0": i0, "sc": blocked, "ref": ref, "screen_diode": screen},
                                 screen="in")
+    ok = {"status": "ok", "devices": ["bar_cam"]}
+    both = {"staged_baseline": [ok, ok]}
+    start = {"devices": ["bar_cam"], "skipped": {}}
+    # 5: staged baseline, both frames
+    uids["staged_ok"] = write_run(writer, 5, "STD", {"i0": i0, "sc": sc}, staged={"start": start, "streams": both})
+    # 6: a device skipped at staging
+    uids["staged_skipped"] = write_run(
+        writer, 6, "STD", {"i0": i0, "sc": sc},
+        staged={"start": {"devices": [], "skipped": {"bar_cam": "disconnected"}}, "streams": {}})
+    # 7: trigger timeout at the start snapshot
+    bad = {"status": "bar_cam: trigger timeout", "devices": []}
+    uids["staged_bad_status"] = write_run(
+        writer, 7, "STD", {"i0": i0, "sc": sc}, staged={"start": start, "streams": {"staged_baseline": [bad, bad]}})
+    # 8: lost at the end snapshot: one frame, and the end stream's status names it
+    lost = {"status": "bar_cam: read failed: RuntimeError: x", "devices": []}
+    uids["staged_missing_end"] = write_run(
+        writer, 8, "STD", {"i0": i0, "sc": sc},
+        staged={"start": start, "streams": {"staged_baseline": [ok], "staged_baseline_end": [lost]}})
+    # 9: one frame and nothing says why
+    uids["staged_silent"] = write_run(
+        writer, 9, "STD", {"i0": i0, "sc": sc}, staged={"start": start, "streams": {"staged_baseline": [ok]}})
+    # 10: opted out
+    uids["opted_out"] = write_run(
+        writer, 10, "STD", {"i0": i0, "sc": sc},
+        staged={"start": {"devices": [], "skipped": {}, "opted_out": True}, "streams": {}})
     yield uri, uids
     server.close()
 
@@ -184,6 +223,37 @@ def test_summary_of_a_clean_edge_has_no_flags(config_file, capsys):
     assert s["e0_max_slope"] == pytest.approx(E0, abs=0.6)
     assert not s["inverted"] and out["flags"] == []
     assert out["keys"]["reasons"]["norm"].startswith("[reduce.defaults.c_xas] rule 2")
+
+
+def staged_flags(capsys, scan_id):
+    status, out = reduce(capsys, "summary", str(scan_id))
+    assert status == 0, out
+    return [f for f in out["flags"] if f.startswith("staged_baseline")]
+
+
+def test_staged_baseline_clean_run_has_no_flag(config_file, capsys):
+    assert staged_flags(capsys, 5) == []
+
+
+def test_staged_baseline_skipped_device_is_flagged(config_file, capsys):
+    assert staged_flags(capsys, 6) == ["staged_baseline: bar_cam missing (disconnected)"]
+
+
+def test_staged_baseline_bad_status_is_flagged(config_file, capsys):
+    assert staged_flags(capsys, 7) == ["staged_baseline: bar_cam: trigger timeout"]
+
+
+def test_staged_baseline_missing_end_frame_is_flagged(config_file, capsys):
+    assert staged_flags(capsys, 8) == ["staged_baseline: bar_cam: read failed: RuntimeError: x"]
+    assert staged_flags(capsys, 9) == ["staged_baseline: bar_cam missing end frame"]
+
+
+def test_run_without_staged_baseline_has_no_flag(config_file, capsys):
+    assert staged_flags(capsys, 1) == []
+
+
+def test_opted_out_run_has_no_flag(config_file, capsys):
+    assert staged_flags(capsys, 10) == []
 
 
 def test_summary_flags_the_charged_run(config_file, capsys):

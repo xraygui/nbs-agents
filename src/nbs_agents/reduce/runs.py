@@ -17,6 +17,10 @@ from .metrics import dimension_keys
 # Descriptor data-key fields passed on; ``source`` (the PV) never is
 DATA_KEY_FIELDS = ("dtype", "shape", "units", "object_name")
 
+# Staged-baseline streams: start/end frames, and the end-only stream written on an end failure
+STAGED_STREAMS = ("staged_baseline", "staged_baseline_end")
+STAGED_STATUS = "staged_baseline_status"
+
 
 class ReduceError(RuntimeError):
     """A problem nbs-reduce reports as ``{"error": ...}``."""
@@ -200,6 +204,45 @@ class Run:
                 continue
             out[key] = [_scalar(values[0]), _scalar(values[-1])]
         return out
+
+    def _staged_stream(self, name: str) -> tuple[set[str], list[str]]:
+        """Data-key names and ``staged_baseline_status`` values of a stream; nothing loaded but the status column."""
+        if name not in self._run:
+            return set(), []
+        stream = self._run[name]
+        meta = stream.metadata
+        if "data_keys" not in meta:
+            meta = (meta.get("descriptors") or [{}])[0]
+        ds = stream.read(variables=[STAGED_STATUS])
+        return set(meta.get("data_keys") or {}), [str(v) for v in np.asarray(ds[STAGED_STATUS].values)]
+
+    def staged_baseline_problems(self) -> list[str]:
+        """
+        What went wrong with the staged-baseline camera frames, one entry per problem.
+
+        Empty when the start document has no ``staged_baseline`` record or the run
+        opted out. Reads only the status column and counts events per device;
+        the images are never loaded.
+        """
+        record = self.start.get("staged_baseline")
+        if not record or record.get("opted_out"):
+            return []
+        skipped = record.get("skipped") or {}
+        problems = [f"{dev} missing ({reason})" for dev, reason in skipped.items()]
+        frames: dict[str, int] = {}
+        for name in STAGED_STREAMS:
+            keys, statuses = self._staged_stream(name)
+            for status in statuses:
+                for entry in status.split("; "):
+                    if entry and entry != "ok" and entry not in problems:
+                        problems.append(entry)
+            for dev in record.get("devices") or []:
+                if any(k.startswith(f"{dev}_") for k in keys):
+                    frames[dev] = frames.get(dev, 0) + len(statuses)
+        for dev in record.get("devices") or []:
+            if frames.get(dev, 0) < 2 and not any(p.startswith(f"{dev}:") for p in problems):
+                problems.append(f"{dev} missing end frame")
+        return problems
 
     def array(self, key: str) -> np.ndarray:
         """
