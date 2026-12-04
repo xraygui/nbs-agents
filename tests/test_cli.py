@@ -684,6 +684,28 @@ class RunSaveTests(unittest.TestCase):
         self.assertEqual(saved, Path(self.tmp.name).resolve() / "data" / "scan7.json")
         self.assertEqual(json.loads(saved.read_text()), {"scan_id": 7, "data": {"energy": [280.0, 290.0]}})
 
+    def test_printed_data_gives_images_as_their_shape(self):
+        self.bl.run_data.return_value = {
+            "energy": np.array([280.0, 290.0]),
+            "cam_image": np.zeros((2, 4, 5), dtype=np.uint16),
+        }
+        out = run_command(self.bl, build_parser().parse_args(["run", "7", "--data"]))
+        self.assertEqual(out["data"]["energy"].tolist(), [280.0, 290.0])
+        image = out["data"]["cam_image"]
+        self.assertEqual(image["shape"], [2, 4, 5])
+        self.assertEqual(image["dtype"], "uint16")
+        self.assertIn("--save", image["note"])
+
+    def test_save_keeps_images_in_full(self):
+        import json
+        from pathlib import Path
+
+        self.bl.run_data.return_value = {"cam_image": np.ones((2, 2, 3), dtype=np.uint16)}
+        for argv in (["run", "7", "--save", "a.json"], ["run", "7", "--data", "--save", "b.json"]):
+            out = run_command(self.bl, build_parser().parse_args(argv))
+            saved = json.loads(Path(out["saved"]).read_text())
+            self.assertEqual(np.asarray(saved["data"]["cam_image"]).shape, (2, 2, 3), argv)
+
     def test_save_refuses_paths_outside_the_folder(self):
         for name in ("/tmp/x.json", "../x.json", "a/../../x.json", "."):
             with self.assertRaises(CliError, msg=name):

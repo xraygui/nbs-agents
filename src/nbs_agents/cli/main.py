@@ -114,6 +114,33 @@ def _json_default(obj: Any) -> Any:
     return str(obj)
 
 
+def printable_data(data: dict) -> dict:
+    """
+    Run data for printing: images and other arrays of more than one value per
+    point are given as their shape, so a camera scan does not print every frame.
+
+    Parameters
+    ----------
+    data : dict
+        Arrays by data key, as from ``run_data``.
+
+    Returns
+    -------
+    dict
+        One-dimensional arrays as they are; others as
+        ``{"shape": [...], "dtype": ..., "note": ...}``.
+    """
+    out = {}
+    for key, value in data.items():
+        arr = np.asarray(value)
+        if arr.ndim > 1:
+            out[key] = {"shape": list(arr.shape), "dtype": str(arr.dtype),
+                        "note": "one array per point, not printed: use --save FILE for the values"}
+        else:
+            out[key] = value
+    return out
+
+
 def cwd_path(name: str, flag: str = "--save") -> Path:
     """
     Resolve a file name given to ``flag``, refusing anything outside the current folder.
@@ -248,7 +275,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", parents=[common], help="details of a run (uid, uid prefix, scan id, or -1 for latest)")
     p.add_argument("ref", nargs="?", default="-1")
-    p.add_argument("--data", action="store_true", help="include primary-stream arrays")
+    p.add_argument("--data", action="store_true", help="include primary-stream arrays (images as their shape; --save has them in full)")
     p.add_argument("--plot", metavar="PNG", help="save a plot to this file")
     p.add_argument(
         "--save", metavar="FILE", help="write the run with its data as JSON to FILE (relative, inside the current folder)"
@@ -803,8 +830,9 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
     if cmd == "run":
         run = get_run(bl, args.ref, args.catalog)
         out = bl.run_summary(run)
+        data = bl.run_data(run) if (args.data or args.save) else None
         if args.data:
-            out["data"] = bl.run_data(run)
+            out["data"] = printable_data(data)
         if args.plot:
             out["plot"] = bl.plot_run(run, args.plot)
         if args.attach:
@@ -812,8 +840,7 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
         if args.save:
             path = cwd_path(args.save)
             path.parent.mkdir(parents=True, exist_ok=True)
-            saved = dict(out)
-            saved.setdefault("data", bl.run_data(run))
+            saved = dict(out, data=data)
             path.write_text(json.dumps(saved, indent=1, default=_json_default))
             out.pop("data", None)
             out["saved"] = str(path)
