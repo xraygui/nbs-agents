@@ -116,6 +116,11 @@ instructions override your plan. If a message is ambiguous, `ask` before you act
      need an `ask`.
 5. **Execute.** `add` each plan with a `--reason` that explains its purpose in one
    line. Then `wait --until run` and check each result with `runs --mine` or `run`.
+   A plan can fail before it opens a run (a wrong sample ID, a bad argument), so it
+   leaves no run: `wait` then returns reason `plan_failed`, and `wait` or `state`
+   lists it once under `failed_items` with the queue server's `error`. The queue
+   has stopped and the failed plan is back at the front of your block under a new
+   item_uid: fix the cause, then `remove` or replace that item.
    Keep the operator informed with brief notes at meaningful points: a problem, a
    surprising result, or a decision to change course. Do not narrate every scan.
    When you adapt to data, say why in the `--reason` or in a note. What you may

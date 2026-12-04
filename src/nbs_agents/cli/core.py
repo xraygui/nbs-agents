@@ -55,6 +55,14 @@ WORKER_DIRECTIVE_REACH = {
 }
 
 AGENT_REASON_KEY = "agent_reason"
+FAILURES_REPORTED_KEY = "failures_reported"
+FAILED_EXIT_STATUSES = ("failed", "aborted", "halted")
+MAX_FAILURE_TEXT = 600
+FAILED_ITEMS_INSTRUCTION = (
+    "The queue server stopped the queue: each failed plan is back at the front of your block "
+    "under a new item_uid (state shows it). Fix the cause and remove or replace that item; "
+    "your next add restarts the queue."
+)
 # The scan a queued plan repeats (`add --retry-of`)
 AGENT_RETRY_OF_KEY = "agent_retry_of"
 ACTIVE_STATUSES = ("opening", "active")
@@ -1536,6 +1544,10 @@ class Beamline:
                 view["log"] = record.get("log", [])
                 view.pop("log_tail")
             out["agent"] = view
+            failures = self.new_failures(uid)
+            if failures:
+                out["failed_items"] = failures
+                out["failed_items_instruction"] = FAILED_ITEMS_INSTRUCTION
             if not self.config.read_only:
                 out["operator"] = self.operator_inbox(uid)
         else:
@@ -1690,6 +1702,12 @@ class Beamline:
         for uid in stopped:
             runs.append(self._summary_when_ready(uid, ctx))
         out["finished_runs"] = runs
+        failures = self.new_failures(session_uid)
+        if failures:
+            out["failed_items"] = failures
+            out["failed_items_instruction"] = FAILED_ITEMS_INSTRUCTION
+            if reason in ("idle", "state_changed", "timeout"):
+                out["reason"] = "plan_failed"
         if not runs:
             # A run may have finished just before the wait started; show the latest one.
             try:
@@ -1917,6 +1935,59 @@ class Beamline:
             time.sleep(0.5)
         removed = self._remove_items([it["item_uid"] for it in added])
         raise CliError(f"{failure} Removed the {removed} queued session items, so it is safe to retry.")
+
+    def new_failures(self, agent_uid: Optional[str]) -> list[dict[str, Any]]:
+        """
+        This session's plans the queue server recorded as failed, aborted or
+        halted that no earlier call reported. A plan can fail before it opens a
+        run, so no run document says so: only the queue server's history does.
+
+        Parameters
+        ----------
+        agent_uid : str or None
+            Session UID; None reports nothing.
+
+        Returns
+        -------
+        list of dict
+            ``item_uid``, ``plan``, ``args``, ``kwargs``, ``status``, ``error``
+            and the ``reason`` the item was queued with, oldest first. Each is
+            reported once (not marked as reported in read-only mode).
+        """
+        if not agent_uid:
+            return []
+        try:
+            history = self.manager.history_get().get("items", [])
+        except Exception:
+            return []
+        record = self.agent_log.get(agent_uid) or {}
+        reported = set(record.get(FAILURES_REPORTED_KEY) or [])
+        out = []
+        for item in history:
+            meta = item.get("meta") or {}
+            result = item.get("result") or {}
+            status = result.get("exit_status")
+            if meta.get(AGENT_UID_KEY) != agent_uid or status not in FAILED_EXIT_STATUSES:
+                continue
+            if item.get("item_uid") in reported:
+                continue
+            error = str(result.get("msg") or "").strip()
+            if len(error) > MAX_FAILURE_TEXT:
+                error = error[:MAX_FAILURE_TEXT] + "..."
+            out.append({
+                "item_uid": item.get("item_uid"),
+                "plan": item.get("name"),
+                "args": item.get("args") or [],
+                "kwargs": {k: v for k, v in (item.get("kwargs") or {}).items() if k != AGENT_UID_KEY},
+                "status": status,
+                "error": error,
+                "reason": meta.get(AGENT_REASON_KEY),
+            })
+        if out and not self.config.read_only:
+            self.agent_log.update(
+                agent_uid, **{FAILURES_REPORTED_KEY: sorted(reported | {f["item_uid"] for f in out})}
+            )
+        return out
 
     def _open_failed(self, open_item_uid: str) -> bool:
         """Whether the newest history entry is this open_agent item, failed."""
