@@ -18,6 +18,9 @@ def populate(root):
         "work/assistant/.claude/settings.json": "{}",
         "work/assistant-plotter/notebook/n.md": "plots",
         "work/assistant-plotter/CLAUDE.md": "plotter prompt",
+        "work/assistant-plotter/plots/m1-pitch.png": "png",
+        "work/assistant-integrity/s49.json": "{}",
+        "work/assistant/.mplconfig/x": "",
         "work/assistant-health/directives.md": "No directives.",
         "data/kb/note.md": "agent note",
         "data/attachments/a.png": "png",
@@ -37,10 +40,11 @@ def test_archive_moves_run_state_and_keeps_the_rest(beamline_dir):
     for rel in ("work/sessions/5de7837c/summary.md", "work/logs/runner.log",
                 "work/assistant/notebook/advice.md", "work/assistant/digest/driver-5de7837c.md",
                 "work/assistant/directives.md", "work/assistant-plotter/notebook/n.md",
-                "work/assistant-health/directives.md"):
+                "work/assistant-health/directives.md", "work/assistant-plotter/plots/m1-pitch.png",
+                "work/assistant-integrity/s49.json"):
         assert (dest / rel).is_file(), rel
         assert not (beamline_dir / rel).exists(), rel
-    for rel in ("work/assistant/CLAUDE.md", "work/assistant/.claude/settings.json",
+    for rel in ("work/assistant/CLAUDE.md", "work/assistant/.claude/settings.json", "work/assistant/.mplconfig/x",
                 "work/assistant-plotter/CLAUDE.md", "data/kb/note.md", "data/attachments/a.png",
                 "config/nbs-cli.toml"):
         assert (beamline_dir / rel).is_file(), rel

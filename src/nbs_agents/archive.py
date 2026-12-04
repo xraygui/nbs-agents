@@ -7,11 +7,12 @@ fresh test starts with agents that know nothing of earlier runs:
 
 - ``work/sessions`` (driver session workdirs) and ``work/logs``;
 - in the assistant workdir and every role workdir beside it
-  (``work/assistant-<role>``): ``notebook``, ``digest`` and ``directives.md``.
+  (``work/assistant-<role>``): everything except the role's setup
+  (``ROLE_KEEP``: ``CLAUDE.md``, ``.claude/``, caches). That is the notebook,
+  digests, ``directives.md`` and whatever the role wrote there (plots, CSVs).
 
 Kept: ``config/``, ``state/`` (runner lock, Tiled key), ``data/`` (agent KB,
-references, attachments, the KB review queue) and each workdir's
-``CLAUDE.md`` and ``.claude/``. Nothing is deleted; move things back to undo.
+references, attachments, the KB review queue) and the roles' setup. Nothing is deleted; move things back to undo.
 
 The agent log itself (sessions, threads, tiles, directives) lives in Redis
 and is not touched: it clears when the beamline Redis restarts without a
@@ -33,8 +34,8 @@ from typing import Callable, Optional
 from .paths import Paths
 from .runner_lock import RunnerLockedError, acquire
 
-#: Per-role state moved out of the assistant and role workdirs.
-ROLE_STATE = ("notebook", "digest", "directives.md")
+#: Role workdir entries that are setup, not run state (``prepare_workdir``).
+ROLE_KEEP = frozenset({"CLAUDE.md", ".claude", ".cache", ".mplconfig"})
 
 
 def role_workdirs(p: Paths) -> list[Path]:
@@ -53,7 +54,7 @@ def archive_items(p: Paths) -> list[Path]:
     """Paths ``archive`` would move (empty folders are left alone)."""
     items = [d for d in (p.sessions, p.logs) if _has_content(d)]
     for workdir in role_workdirs(p):
-        items += [workdir / name for name in ROLE_STATE if _has_content(workdir / name)]
+        items += sorted(e for e in workdir.iterdir() if e.name not in ROLE_KEEP and _has_content(e))
     return items
 
 
