@@ -43,7 +43,10 @@ charging, a wrong normalization, a detector behind something, or the sample
 moving. Name at least three causes and check whatever a read verb can check
 (`nbs-cli run` for the baseline and slits, `keys` for a blocked detector,
 `compare` against the sample's earlier runs or its reference) before you
-settle on one.
+settle on one. If the run lists a `staged_baseline` stream, its camera frames
+show the sample itself: `nbs-cli run REF --stream staged_baseline --images
+DIR` writes them as PNGs to look at with `Read`. Compare the start and end
+frames, and those of earlier runs, for a moved or changed sample.
 
 A key with `flat` or `no_structure` in its `check` usually means it saw no
 beam: look at `state` and the other detectors before trusting a spectrum

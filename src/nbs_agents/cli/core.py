@@ -11,6 +11,7 @@ import pickle
 import time
 import tomllib
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import numpy as np
@@ -1098,6 +1099,100 @@ class Beamline:
         ds = run["primary"].read()
         return {k: np.asarray(ds[k].values) for k in ds.data_vars}
 
+    def stream_data(self, run, stream: str = "primary") -> dict[str, np.ndarray]:
+        """
+        Arrays of one stream of a run, such as ``staged_baseline``.
+
+        Parameters
+        ----------
+        run : BlueskyRun
+            Tiled run.
+        stream : str, optional
+            Stream name; ``primary`` (default) reads as ``run_data``.
+
+        Returns
+        -------
+        dict
+            Arrays keyed by data key (timestamps and ``seq_num`` left out),
+            one row per event.
+
+        Raises
+        ------
+        CliError
+            If the run has no such stream.
+        """
+        if stream == "primary" and "primary" in run:
+            return self.run_data(run)
+        if stream not in run:
+            raise CliError(f"run has no stream {stream!r}; its streams: {', '.join(list(run))}")
+        ds = run[stream]
+        return {key: np.asarray(ds[key].read()) for key in ds
+                if key != "seq_num" and not key.startswith("ts_")}
+
+    def save_images(self, run, stream: str, folder: Path, keys=None) -> dict[str, Any]:
+        """
+        Write a stream's camera frames as PNG files to look at and ``.npy`` arrays to analyse.
+
+        Parameters
+        ----------
+        run : BlueskyRun
+            Tiled run.
+        stream : str
+            Stream name, such as ``primary`` or ``staged_baseline``.
+        folder : Path
+            Folder for the files; created if missing.
+        keys : list of str, optional
+            Image keys to write; default every key with one 2-D frame per event.
+
+        Returns
+        -------
+        dict
+            ``stream``, ``arrays`` (one ``.npy`` per key: all frames, raw
+            counts) and ``frames``: per frame its ``label`` (``start``/``end``
+            in the staged-baseline streams, else ``point<i>``), ``png``
+            (contrast stretched between the 0.5 and 99.5 percentiles),
+            ``shape``, ``min``, ``max``, ``mean`` and ``saturated_fraction``.
+
+        Raises
+        ------
+        CliError
+            If the stream has no camera images.
+        """
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from matplotlib.image import imsave
+
+        data = self.stream_data(run, stream)
+        images = {k: v for k, v in data.items() if v.ndim >= 3 and (not keys or k in keys)}
+        if not images:
+            raise CliError(f"no camera images in stream {stream!r} of this run")
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        scan = run.metadata["start"].get("scan_id")
+        prefix = f"scan{scan}_{stream}"
+        arrays, frames = [], []
+        for key, arr in images.items():
+            npy = folder / f"{prefix}_{key}.npy"
+            np.save(npy, arr)
+            arrays.append({"key": key, "file": str(npy), "shape": list(arr.shape), "dtype": str(arr.dtype)})
+            labels = _frame_labels(stream, len(arr))
+            top = np.iinfo(arr.dtype).max if np.issubdtype(arr.dtype, np.integer) else None
+            for i, frame in enumerate(arr):
+                frame = np.asarray(frame).reshape(frame.shape[-2:]) if frame.ndim > 2 else np.asarray(frame)
+                lo, hi = (float(v) for v in np.percentile(frame, [0.5, 99.5]))
+                if hi <= lo:
+                    hi = lo + 1
+                png = folder / f"{prefix}_{key}_{labels[i]}.png"
+                imsave(png, frame, cmap="gray", vmin=lo, vmax=hi)
+                frames.append({
+                    "key": key, "frame": i, "label": labels[i], "png": str(png),
+                    "shape": list(frame.shape), "min": float(frame.min()), "max": float(frame.max()),
+                    "mean": round(float(frame.mean()), 1),
+                    "saturated_fraction": round(float((frame >= top).mean()), 4) if top is not None else 0.0,
+                })
+        return {"stream": stream, "arrays": arrays, "frames": frames}
+
     def run_baseline(self, run, keys=None) -> dict[str, list]:
         """
         Start and end baseline readings of a run.
@@ -1172,6 +1267,12 @@ class Beamline:
             if start.get(key) is not None:
                 out[key] = start[key]
         if data and start.get("plan_name") not in SENTINEL_PLANS:
+            try:
+                out["streams"] = list(run)
+            except Exception:
+                pass
+            if start.get("staged_baseline") is not None:
+                out["staged_baseline"] = start["staged_baseline"]
             out.update(self.run_baseline(run))
             try:
                 out["summary"] = summarize(start, self.run_data(run), ctx or self._summary_context())
@@ -2937,6 +3038,15 @@ class Beamline:
             _check(self.manager.item_remove(uid=split["queue_stop"]["item_uid"]), "item_remove")
         started = self._maybe_start(uid)
         return {"agent_uid": uid, "dropped": dropped, "started": started, "status": "finalizing"}
+
+
+def _frame_labels(stream: str, n: int) -> list[str]:
+    """Names for a stream's frames: the staged baseline's start and end snapshots, else point numbers."""
+    if stream == "staged_baseline" and n <= 2:
+        return ["start", "end"][:n]
+    if stream == "staged_baseline_end" and n == 1:
+        return ["end"]
+    return [f"point{i}" for i in range(n)]
 
 
 class DocumentStream:

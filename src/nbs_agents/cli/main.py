@@ -275,7 +275,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("run", parents=[common], help="details of a run (uid, uid prefix, scan id, or -1 for latest)")
     p.add_argument("ref", nargs="?", default="-1")
-    p.add_argument("--data", action="store_true", help="include primary-stream arrays (images as their shape; --save has them in full)")
+    p.add_argument("--data", action="store_true", help="include the stream's arrays (images as their shape; --save has them in full)")
+    p.add_argument("--stream", default="primary",
+                   help="stream for --data, --save and --images, e.g. staged_baseline (default primary; the run lists its streams)")
+    p.add_argument("--images", metavar="DIR",
+                   help="write the stream's camera frames to DIR (relative, inside the current folder): a PNG per frame to look at, a .npy per camera of raw counts")
     p.add_argument("--plot", metavar="PNG", help="save a plot to this file")
     p.add_argument(
         "--save", metavar="FILE", help="write the run with its data as JSON to FILE (relative, inside the current folder)"
@@ -830,9 +834,13 @@ def run_command(bl: Beamline, args: argparse.Namespace) -> Any:
     if cmd == "run":
         run = get_run(bl, args.ref, args.catalog)
         out = bl.run_summary(run)
-        data = bl.run_data(run) if (args.data or args.save) else None
+        data = bl.stream_data(run, args.stream) if (args.data or args.save) else None
+        if args.stream != "primary":
+            out["stream"] = args.stream
         if args.data:
             out["data"] = printable_data(data)
+        if args.images:
+            out["images"] = bl.save_images(run, args.stream, cwd_path(args.images, "--images"))
         if args.plot:
             out["plot"] = bl.plot_run(run, args.plot)
         if args.attach:

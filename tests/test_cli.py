@@ -669,7 +669,7 @@ class RunSaveTests(unittest.TestCase):
         self.addCleanup(os.chdir, old)
         self.bl = MagicMock()
         self.bl.run_summary.return_value = {"scan_id": 7}
-        self.bl.run_data.return_value = {"energy": np.array([280.0, 290.0])}
+        self.bl.stream_data.return_value = {"energy": np.array([280.0, 290.0])}
 
     def run_save(self, name):
         return run_command(self.bl, build_parser().parse_args(["run", "7", "--save", name]))
@@ -685,7 +685,7 @@ class RunSaveTests(unittest.TestCase):
         self.assertEqual(json.loads(saved.read_text()), {"scan_id": 7, "data": {"energy": [280.0, 290.0]}})
 
     def test_printed_data_gives_images_as_their_shape(self):
-        self.bl.run_data.return_value = {
+        self.bl.stream_data.return_value = {
             "energy": np.array([280.0, 290.0]),
             "cam_image": np.zeros((2, 4, 5), dtype=np.uint16),
         }
@@ -700,7 +700,7 @@ class RunSaveTests(unittest.TestCase):
         import json
         from pathlib import Path
 
-        self.bl.run_data.return_value = {"cam_image": np.ones((2, 2, 3), dtype=np.uint16)}
+        self.bl.stream_data.return_value = {"cam_image": np.ones((2, 2, 3), dtype=np.uint16)}
         for argv in (["run", "7", "--save", "a.json"], ["run", "7", "--data", "--save", "b.json"]):
             out = run_command(self.bl, build_parser().parse_args(argv))
             saved = json.loads(Path(out["saved"]).read_text())

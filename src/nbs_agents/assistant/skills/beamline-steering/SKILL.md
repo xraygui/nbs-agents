@@ -220,6 +220,21 @@ To fit or process data yourself, work in your working folder:
 
 Keep scripts and results as files, so the operator can rerun and check them.
 
+**Other streams and camera images.** `nbs-cli run REF` lists the run's
+`streams`. Besides `primary` there may be `baseline`, and `staged_baseline`
+(with `staged_baseline_end`), which holds camera frames the beamline takes at
+the start and end of every run, such as a sample camera looking at the holder.
+`--stream NAME` points `--data` and `--save` at another stream. Images print only
+as their shape. `nbs-cli run REF --stream staged_baseline --images frames` writes
+each frame as a PNG (`..._start.png`, `..._end.png`; `point<i>` in a scan) plus
+a `.npy` of raw counts per camera. Each frame comes with its `max`, `mean` and
+`saturated_fraction`. Look at a PNG with `Read`, compare the `.npy` files with
+`sandbox-python`, and `nbs-cli attach` a frame to show the operator. Compare the
+start and end frames, or frames from earlier runs, when a sample's signal changes:
+they show whether the sample moved, changed or is missing. The run's
+`staged_baseline` field lists the cameras recorded and any skipped, with the
+reason.
+
 ## Formatting messages
 
 The web UI renders what you write; plain views (the Qt tab, log files) show it raw.
