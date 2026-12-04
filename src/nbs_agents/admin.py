@@ -340,6 +340,10 @@ def main(argv=None) -> int:
     add_beamline_argument(sub.add_parser("paths", help="print where every file lives"))
     sub.add_parser("beamlines", help="list the beamlines set up")
     add_beamline_argument(sub.add_parser("tiled-login", help="log in to Tiled now"))
+    archive_parser = sub.add_parser(
+        "archive", help="move agent notebooks, digests, directives, session workdirs and logs to archive/<time>/")
+    add_beamline_argument(archive_parser)
+    archive_parser.add_argument("--dry-run", action="store_true", help="only list what would move")
     args = parser.parse_args(argv)
     stop = choose_beamline(args)
     if stop is not None:
@@ -352,6 +356,10 @@ def main(argv=None) -> int:
         return show_beamlines()
     if args.command == "tiled-login":
         return tiled_login()
+    if args.command == "archive":
+        from .archive import archive
+
+        return archive(paths(), dry_run=args.dry_run)
     return check()
 
 
