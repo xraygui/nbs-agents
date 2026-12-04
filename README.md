@@ -281,6 +281,18 @@ environment, its editable sources, the config and the agents' folders mounted.
 `nbs-agents-assistant check` fails while bwclaude or the gateway key is
 missing, when the sandbox is bwclaude.
 
+bwclaude runs Claude in a network namespace of its own (pasta): outbound
+connections work, but services on this machine's loopback do not. List their
+ports in `claude_host_ports` and `claude-beamline` opens each one into the
+sandbox (`bwclaude --host-port`); `check` warns about any QueueServer, console,
+Tiled, Redis or agent log address on localhost whose port is missing.
+
+```toml
+[nbs_cli]
+claude_sandbox = "bwclaude"
+claude_host_ports = [60615, 5578, 8000, 60740]   # qs_addr, zmq_addr, tiled_uri, agent log
+```
+
 Readings the assistant must always see, even with no Bluesky session
 publishing them, are read straight from EPICS: name them in the `[status]`
 table of the profile's `beam_map.toml`, and `beam` and `state` report them

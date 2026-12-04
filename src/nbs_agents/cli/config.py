@@ -88,6 +88,13 @@ class CliConfig(AgentsConfig):
         Wrapper ``claude-beamline`` runs Claude in: ``"none"`` (default) or
         ``"bwclaude"`` (n2snscripts, through the NSLS-II API gateway). Also
         ``NBS_CLAUDE_SANDBOX`` or ``claude-beamline --sandbox``.
+    claude_host_ports : list of int
+        Ports on the host's 127.0.0.1 that ``claude-beamline`` opens into the
+        bwclaude sandbox (``--host-port``), which otherwise has a network of its
+        own and cannot reach services on the host's loopback: list the
+        QueueServer, its console (ZMQ), Tiled, Redis and agent log ports when
+        they run on this machine. Also ``NBS_CLAUDE_HOST_PORTS`` (comma
+        separated).
     role : str
         ``"driver"`` (default) or ``"assistant"``. The assistant role is
         read-only: verbs that queue, remove, abort, start, finalize or message
@@ -171,6 +178,7 @@ class CliConfig(AgentsConfig):
     claude_log_dir: str = field(default_factory=lambda: str(paths().logs))
     claude_stop_timeout_s: float = 10.0
     claude_sandbox: str = "none"
+    claude_host_ports: list[int] = field(default_factory=list)
     role: str = "driver"
     assistant_user_group: str = "assistant"
     attachments_dir: str = ""

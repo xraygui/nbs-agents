@@ -37,6 +37,7 @@ SETTINGS = """\
 # drivers = true                        # false: assistant only, no agent drives the beamline
 # claude_command = "claude-beamline"    # e.g. "claude-beamline --model claude-opus-5-5"
 # claude_sandbox = "none"               # or "bwclaude" (NSLS-II API gateway)
+# claude_host_ports = []                # bwclaude: this machine's service ports (QueueServer, Tiled, Redis, agent log)
 # allowed_plans = ["nbs_count", "move_sample"]   # client-side allowlist; unset = server decides
 # kb_dir = ""                           # human knowledge-base notes, usually knowledge/ in the profile
 # kb_review_dir = ""                    # nbs-agents-web's KB review record (default data/kb-review)
@@ -132,6 +133,21 @@ def _gateway(path: Path, required: bool) -> tuple[str, str]:
     return OK, f"from {path} ({detail})"
 
 
+def _host_ports_row(config) -> Row:
+    """The bwclaude sandbox reaches this machine's services only through claude_host_ports."""
+    from .resources import host_ports, unlisted_host_ports
+
+    try:
+        ports = host_ports(config)
+        missing = unlisted_host_ports(config)
+    except ValueError as exc:
+        return FAIL, "host ports", str(exc)
+    if missing:
+        names = ", ".join(f"{name} {port}" for name, port in missing)
+        return WARN, "host ports", (f"not in claude_host_ports, so unreachable from bwclaude: {names}")
+    return OK, "host ports", ", ".join(map(str, ports)) or "none needed"
+
+
 def check_rows(config_name: str = "assistant config", extra_rows=None) -> list[Row]:
     """
     nbs-agents' checks, then the assistant's.
@@ -171,6 +187,7 @@ def check_rows(config_name: str = "assistant config", extra_rows=None) -> list[R
     bwclaude = os.environ.get("NBS_BWCLAUDE") or shutil.which(BWCLAUDE)
     if in_bwclaude:
         rows.append((OK if bwclaude else FAIL, "bwclaude", bwclaude or "not found; put it on PATH or set NBS_BWCLAUDE"))
+        rows.append(_host_ports_row(config))
     else:
         rows.append((WARN, "bwclaude", f"off (claude_sandbox = {sandbox(config)!r}): Claude runs without a sandbox"))
     if config.kb_dir:

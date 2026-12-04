@@ -35,7 +35,7 @@ MAIN_TABLE = "nbs_cli"
 AGENT_LOG_TABLE = "agent_log"
 # Tables other than [nbs_cli] that packages read on their own
 OTHER_TABLES = {AGENT_LOG_TABLE, "assistant", "references", "reduce"}
-LIST_SETTINGS = ("allowed_plans", "baseline_keys")
+LIST_SETTINGS = ("allowed_plans", "baseline_keys", "claude_host_ports")
 DEFAULT_AGENT_LOG_PORT = 60740
 NO_AGENT_LOG = "the agent log needs a Redis of its own: [agent_log] port must be set"
 CONFIG_DEFAULTS_ENTRY_POINT = "nbs_agents.config_defaults"

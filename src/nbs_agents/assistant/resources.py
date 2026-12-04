@@ -11,6 +11,7 @@ combined skills into the agent's working folder with this module:
     python -m nbs_agents.assistant.resources prompt NAME    # .claude/NAME.md, path printed
     python -m nbs_agents.assistant.resources code-paths     # folders the agent's python needs
     python -m nbs_agents.assistant.resources sandbox-paths  # files beamline packages need, PATH<TAB>VAR
+    python -m nbs_agents.assistant.resources host-ports     # host ports to open into the sandbox
 
 A beamline package names files its nbs-cli needs inside the bwclaude sandbox
 through the ``nbs_agents.sandbox_paths`` group: each entry is a callable
@@ -155,6 +156,96 @@ def sandbox_paths(config=None) -> list[tuple[str, str]]:
     return out
 
 
+LOCAL_HOSTS = ("", "localhost", "127.0.0.1", "::1")
+
+
+def host_ports(config=None) -> list[int]:
+    """
+    Ports ``claude-beamline`` opens from the host's 127.0.0.1 into bwclaude.
+
+    Parameters
+    ----------
+    config : CliConfig, optional
+        Settings (``claude_host_ports``); loaded if omitted.
+
+    Returns
+    -------
+    list of int
+        Sorted, without duplicates.
+
+    Raises
+    ------
+    ValueError
+        If an entry is not a whole number from 1 to 65535.
+    """
+    if config is None:
+        from ..cli.config import CliConfig
+
+        config = CliConfig.load()
+    ports = set()
+    for value in config.claude_host_ports or []:
+        try:
+            if isinstance(value, float):
+                raise ValueError
+            port = int(value)
+        except (TypeError, ValueError):
+            port = 0
+        if not 1 <= port <= 65535:
+            raise ValueError(f"claude_host_ports: {value!r} is not a port (1-65535)")
+        ports.add(port)
+    return sorted(ports)
+
+
+def _address(text: str, default_port: Optional[int] = None):
+    """(host, port) of ``scheme://host:port``, ``host:port`` or a URL."""
+    parts = urlsplit(text if "//" in text else f"//{text}")
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if port is None:
+        port = {"http": 80, "https": 443}.get(parts.scheme, default_port)
+    return parts.hostname or "", port
+
+
+def unlisted_host_ports(config=None) -> list[tuple[str, int]]:
+    """
+    Services the config puts on this machine's loopback whose port is not in
+    ``claude_host_ports``: unreachable from a bwclaude sandbox.
+
+    Parameters
+    ----------
+    config : CliConfig, optional
+        Settings; loaded if omitted.
+
+    Returns
+    -------
+    list of (setting, port)
+    """
+    if config is None:
+        from ..cli.config import CliConfig
+
+        config = CliConfig.load()
+    services = [
+        ("qs_addr", _address(config.qs_addr)),
+        ("zmq_addr", _address(config.zmq_addr)),
+        ("tiled_uri", _address(config.tiled_uri)),
+    ]
+    extra = getattr(config, "extra", None) or {}
+    if extra.get("redis_port"):
+        services.append(("redis", (str(extra.get("redis_host") or ""), int(extra["redis_port"]))))
+    log = config.agent_log
+    if log is not None and log.dedicated:
+        # A log the runner serves is on 127.0.0.1 whatever host says
+        services.append(("agent_log", ("" if log.serve else log.host, int(log.port))))
+    listed = set(host_ports(config))
+    missing = []
+    for name, (host, port) in services:
+        if host in LOCAL_HOSTS and port and port not in listed and (name, port) not in missing:
+            missing.append((name, port))
+    return missing
+
+
 def claude_beamline() -> None:
     """The ``claude-beamline`` console script: run the bundled script with this environment."""
     os.environ.setdefault("NBS_ENV_DIR", sys.prefix)
@@ -171,6 +262,15 @@ def main(argv=None) -> int:
     elif args == ["sandbox-paths"]:
         for path, var in sandbox_paths():
             print(f"{path}\t{var}")
+    elif args == ["host-ports"]:
+        from ..cli.config import CliConfig
+
+        config = CliConfig.load()
+        for port in host_ports(config):
+            print(port)
+        for name, port in unlisted_host_ports(config):
+            print(f"warning: {name} is on this machine's port {port}, which is not in "
+                  f"claude_host_ports: a bwclaude sandbox cannot reach it", file=sys.stderr)
     elif args == ["code-paths"]:
         for path in code_paths():
             print(path)

@@ -33,7 +33,9 @@
 # AIFAPIM_HOST and AIFAPIM_API_KEY in the environment (usually loaded from a
 # gpg-encrypted .env before the runner starts). Without them, they are sourced from
 # NBS_GATEWAY_ENV (default the beamline's config/gateway.env), which must be mode 600.
-# NBS_BWCLAUDE names the wrapper if it is not on PATH.
+# NBS_BWCLAUDE names the wrapper if it is not on PATH. bwclaude's network is
+# private: services on this machine's loopback (QueueServer, Tiled, Redis, agent
+# log) are reachable only through the ports listed in [nbs_cli] claude_host_ports.
 set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
@@ -180,6 +182,16 @@ print(os.path.expanduser(ReduceConfig.load().devices_file) or "-")')"
         mkdir -p -m 700 "$(dirname "$tiled_key")"
         mounts+=(--ro-path "$(dirname "$tiled_key")")
         export NBS_TILED_API_KEY_FILE="$tiled_key"
+
+        # bwclaude gives the sandbox a network of its own, where the host's
+        # loopback is out of reach: open the ports in claude_host_ports (the
+        # QueueServer, Tiled, Redis and agent log when they run on this machine).
+        # It warns, on stderr, about local services whose port is missing.
+        host_ports="$("$python" -m nbs_agents.assistant.resources host-ports)" \
+            || { echo "claude_host_ports in the nbs-cli config is not valid" >&2; exit 1; }
+        for port in $host_ports; do
+            mounts+=(--host-port "$port")
+        done
 
         # ~/.claude/skills is hidden too, so give the driver its skill in the workdir.
         if [[ "$role" == driver ]]; then

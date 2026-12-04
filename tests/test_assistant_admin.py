@@ -133,3 +133,20 @@ def test_pixi_tasks_match_sst_assistants(monkeypatch):
     for name in ("agent-runner", "assistant-runner"):
         assert admin.main(shlex.split(tasks[name])[1:] + ["--beamline", "testbl"]) == 0
     assert seen == [("testbl", False), ("testbl", True)]
+
+
+def test_check_reports_host_ports_in_bwclaude(nbs_agents_home, monkeypatch):
+    monkeypatch.setattr(core, "PROBE_TIMEOUT_S", 0.2)
+    admin.init(out=lambda line: None)
+    monkeypatch.setenv("NBS_CLAUDE_SANDBOX", "none")
+    assert "host ports" not in {name for _, name, _ in admin.check_rows()}
+    monkeypatch.setenv("NBS_CLAUDE_SANDBOX", "bwclaude")
+    rows = {name: (state, detail) for state, name, detail in admin.check_rows()}
+    state, detail = rows["host ports"]
+    assert state == core.WARN and "qs_addr" in detail and "60615" in detail
+    monkeypatch.setenv("NBS_CLAUDE_HOST_PORTS", "60615,5578,8000,60740")
+    rows = {name: (state, detail) for state, name, detail in admin.check_rows()}
+    assert rows["host ports"][0] == core.OK
+    monkeypatch.setenv("NBS_CLAUDE_HOST_PORTS", "0")
+    rows = {name: (state, detail) for state, name, detail in admin.check_rows()}
+    assert rows["host ports"][0] == core.FAIL

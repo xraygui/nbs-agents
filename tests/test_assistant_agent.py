@@ -529,6 +529,40 @@ class ScriptRoleTests(unittest.TestCase):
             self.assertIn(f"NBS_KB_DIR={real}", argv)
             self.assertNotIn(f"{tmp}/link/knowledge", argv)
 
+    def run_bwclaude_with_config(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            config = tmp / "nbs-cli.toml"
+            config.write_text(text)
+            fake = tmp / "bwclaude"
+            fake.write_text("#!/usr/bin/env python3\nimport json, sys\njson.dump(sys.argv[1:], sys.stdout)\n")
+            fake.chmod(0o755)
+            env = dict(
+                os.environ, NBS_BWCLAUDE=str(fake), NBS_CLAUDE_SANDBOX="bwclaude", NBS_CLI_CONFIG=str(config),
+                NBS_AGENTS_HOME=str(tmp / "home"), AIFAPIM_HOST="gw", AIFAPIM_API_KEY="k", NBS_ENV_DIR=sys.prefix,
+            )
+            env.pop("NBS_CLAUDE_HOST_PORTS", None)
+            return subprocess.run(
+                [str(SCRIPTS_DIR / "claude-beamline"), "--headless", "--role", "assistant"],
+                env=env, capture_output=True, text=True, cwd=tmp,
+            )
+
+    def test_bwclaude_gets_host_ports(self):
+        out = self.run_bwclaude_with_config("[nbs_cli]\nclaude_host_ports = [8000, 60615]\n")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        argv = json.loads(out.stdout)
+        pairs = [argv[i + 1] for i, a in enumerate(argv) if a == "--host-port"]
+        self.assertEqual(pairs, ["8000", "60615"])
+        self.assertLess(argv.index("--host-port"), argv.index("--exec"))
+        # The default qs_addr and zmq_addr are on localhost and not listed
+        self.assertIn("zmq_addr", out.stderr)
+
+    def test_bad_host_port_stops_the_launch(self):
+        out = self.run_bwclaude_with_config('[nbs_cli]\nclaude_host_ports = ["http"]\n')
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("claude_host_ports", out.stderr)
+        self.assertEqual(out.stdout, "")
+
     def test_inner_run_in_bwclaude_gets_its_environment_back(self):
         # A bwclaude that runs the inner command as the real one does: with a clean environment
         with tempfile.TemporaryDirectory() as tmp:
