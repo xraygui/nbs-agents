@@ -2609,7 +2609,7 @@ class Beamline:
             The plotter role; the only one if omitted.
         """
         self._refuse_unless_chat_role("plot-setting propose")
-        plotters = [name for name, r in self.assistant.resolved_roles().items() if r.worker == "plotter"]
+        plotters = [name for name, r in self.assistant.resolved_roles().items() if r.role_kind == "plotter"]
         if role is None:
             if len(plotters) != 1:
                 raise CliError(f"name the plotter role with --role (plotter roles: {plotters or 'none'})")

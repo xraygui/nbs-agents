@@ -204,6 +204,18 @@ class BuiltinRoleTests(RoleCase):
         self.assertTrue(notes.endswith("Post only what the operator needs, then end your turn."))
         self.assertNotIn("Keep your tile current", self.impl("manager").plan_call([event("checkin")]).prompt)
 
+    def test_plot_settings_find_a_plotter_by_kind(self):
+        from nbs_agents.cli.config import CliConfig
+        from nbs_agents.cli.core import Beamline, CliError
+
+        bl = Beamline(CliConfig(role="assistant"))
+        bl._agent_log = self.log
+        bl._assistant = self.agent.config
+        out = bl.plot_setting_propose("plan:c_xas", {"norm": "none"}, why="no i0")
+        self.assertEqual((out["directive"]["role"], out["directive"]["status"]), ("plotter", "proposed"))
+        with self.assertRaisesRegex(CliError, "takes no free-text directives"):
+            bl.directive_propose("plotter", "do not normalize")
+
     def test_actions(self):
         state = self.agent.roles["notes"]
         state.impl.ctx.emit(Post("advice", "check i0", ("r1",), refs={"call": 3}))
