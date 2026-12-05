@@ -4,11 +4,14 @@ its own threads. It holds no harness state of its own.
 """
 
 import json
+import logging
 import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from ..workdir import read_notebook
+
+LOGGER = logging.getLogger(__name__)
 
 # Entries of today's record that each call's prompt shows
 SNAPSHOT_LOG_ENTRIES = 20
@@ -95,6 +98,17 @@ class RoleContext:
     def directives(self) -> list[str]:
         """Prompt lines with the role's active directives (also written to ``directives.md``)."""
         return self._agent.directive_lines(self._state)
+
+    def active_directives(self) -> list[dict[str, Any]]:
+        """
+        The role's active directives as data, plot settings included (a
+        directive with ``settings``); empty when they cannot be read.
+        """
+        try:
+            return self._agent.directives.active(self.name)
+        except Exception:
+            LOGGER.exception("Could not read the %s role's directives", self.name)
+            return []
 
     def snapshot(self, parts: Iterable[str] = ("beamline", "drivers", "record", "notebook"), hide: Any = None) -> list[str]:
         """

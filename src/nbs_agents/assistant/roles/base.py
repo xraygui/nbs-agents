@@ -53,6 +53,10 @@ class Role:
         Whether it answers threads (the harness owns the sessions).
     skill : str or None
         Default skill.
+    takes_directives : bool
+        Whether directives a person confirmed reach the role's prompts; a
+        role that works by fixed rules (the plotter) takes none, and
+        ``nbs-cli directive propose`` refuses it.
     """
 
     kind: str = "headless"
@@ -60,6 +64,7 @@ class Role:
     chat: bool = False
     conversations: bool = False
     skill: Optional[str] = None
+    takes_directives: bool = True
 
     def __init__(self, cfg: RoleConfig, ctx: RoleContext) -> None:
         self.cfg = cfg
