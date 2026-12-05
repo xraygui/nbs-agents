@@ -52,6 +52,7 @@ class Normalizer:
         text = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "<UUID>", text)
         text = re.sub(r"\d{4}-\d{4}-[0-9a-f]{4}", "<THREAD>", text)
         text = re.sub(r"att:[0-9a-zA-Z_-]{6,}", "att:<ATT>", text)
+        text = re.sub(r"\bd-[0-9a-f]{6}\b", "<DIRECTIVE>", text)
         text = re.sub(r"/tmp/[^\s\"\\]+", "<TMPFILE>", text)
         return json.loads(text)
 
