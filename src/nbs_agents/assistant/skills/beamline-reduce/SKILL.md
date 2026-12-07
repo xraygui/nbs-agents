@@ -27,12 +27,13 @@ why (`keys.reasons`); repeat that when you report a result.
 | Command | Gives |
 |---|---|
 | `nbs-reduce keys RUN` | Each data key: `role` (detector or motor), `desc`, `hinted`, `device_roles`, and `check` (range and `problems`: `zero`, `flat`, `no_structure`, `clipped`, `all_non_finite`). Then `state` (recorded beam-map readings) and `defaults`: the keys the rules settle, or the candidates. |
-| `nbs-reduce summary RUN [--signal K] [--norm K]` | Per signal: edge jump, e0, noise, jump to noise, pre/post-edge slopes and pre-edge curvature in edge jumps, `inverted`; and `flags`. |
+| `nbs-reduce summary RUN [--signal K] [--norm K] [--analysis edge\|peak\|stats]` | For a spectrum (`keys.type` xas): per signal edge jump, e0, noise, jump to noise, pre/post-edge slopes and pre-edge curvature in edge jumps, `inverted`; and `flags`. For a count, motor scan, fly scan or grid (`keys.type` count, scan, fly, grid): its hinted detectors raw, each with its `check` and, for scans, its `peak` (max, `max_at`, `fwhm`, `plateau`, `centroid`, `max_at_edge`); never ambiguous, no edge flags. |
 | `nbs-reduce norm RUN [...] [-o FILE.csv]` | The signal over the normalization and an edge-step normalized column. |
 | `nbs-reduce compare RUN --to RUN\|ref:ID [...]` | Energy `shift`, `scale`, `residual_rms` (normalized), `jump_ratio`. `ref:ID` is an `nbs-cli ref` entry. |
-| `nbs-reduce plot RUN [RUN...] -o FILE.png [--kind ratio\|normalized\|raw]` | An overlay with a caption naming the keys. Attach it with `nbs-cli attach FILE.png --alt "..."`. |
+| `nbs-reduce plot RUN [RUN...] -o FILE.png [--kind ratio\|normalized\|raw\|panels\|map\|bars] [--mark-max]` | An overlay with a caption naming the keys. `panels`: each detector raw in its own panel (against the motor, or time for a count); `map`: a grid scan's heatmap per detector; `bars`: each detector's mean, for a short count. Attach it with `nbs-cli attach FILE.png --alt "..."`. |
 
 `--signal` repeats (or takes `a,b`). `--norm none` means no normalization.
+`--type TYPE` reduces the run as that run type (`xas`, `count`, `scan`, `fly`, `grid`, `generic`).
 `-o` takes a file name inside your working folder.
 
 ## Reading the flags

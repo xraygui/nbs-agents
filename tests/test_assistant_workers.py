@@ -7,9 +7,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import numpy as np
+
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.agents.external import ExternalAgent
+from nbs_agents.catalog import ZMQRun
 from nbs_agents.assistant.agent import AssistantAgent
 from nbs_agents.assistant.attachments import AttachmentStore
 from nbs_agents.assistant.workers import cache_key, health_tile, key_args, status_signature, weak_signals
@@ -36,6 +39,34 @@ def summary_out(signal="sc", norm="i0", flags=(), problems=()):
                                          "jump_to_noise": 46.0, "flags": list(flags)}},
         "flags": list(flags),
     }
+
+
+def engineering_run(uid, scan_id, plan, data, dims=(), status="success", **start):
+    """A finished run that is not a spectrum: ``data`` maps keys to per-point values."""
+    run = ZMQRun({"uid": uid, "scan_id": scan_id, "plan_name": plan, "sample_name": "s1",
+                  "detectors": ["sc", "i0"], "hints": {"dimensions": [[[d], "primary"] for d in dims] or [[["time"], "primary"]]},
+                  **start})
+    run.process_descriptor({"uid": f"d-{uid}", "run_start": uid, "name": "primary"})
+    n = len(next(iter(data.values())))
+    for i in range(n):
+        run.process_event({"descriptor": f"d-{uid}", "data": {k: v[i] for k, v in data.items()}})
+    run.process_stop({"run_start": uid, "exit_status": status, "time": 0.0})
+    return run
+
+
+def generic_out(run_type, signals, x=None, flags=()):
+    """An ``nbs-reduce summary`` of a run that is not a spectrum."""
+    return {"run": {"uid": "r1"}, "analysis": "peak" if run_type in ("scan", "fly") else "stats",
+            "keys": {"signal": list(signals), "norm": None, "x": x, "type": run_type,
+                     "reasons": {"signal": "hinted detectors"}},
+            "signals": signals, "flags": list(flags)}
+
+
+def check(mean, problems=(), std=None, peak=None):
+    entry = {"check": {"mean": mean, "problems": list(problems)}, "points": 3, "std": std}
+    if peak:
+        entry["peak"] = peak
+    return entry
 
 
 class FakeReduce:
@@ -383,6 +414,89 @@ class PlotterTests(WorkerTestCase):
         self.agent.on_run_stop(xas_run("r3", 3, sample="s2"))
         self.assertEqual(len(self.calls("manager")), 1)
         self.assertIn("[group_end]", self.calls("manager")[0]["env"]["NBS_ASSISTANT_PROMPT"])
+
+
+class EngineeringPlotTests(WorkerTestCase):
+    """Runs that are not spectra: plotted by their type's recipe, raw, with no model call and no edge flags."""
+
+    def plot_args(self):
+        return [c for c in self.reduce.calls if c[0] == "plot"]
+
+    def no_calls(self):
+        for role in ("plotter", "integrity", "manager"):
+            self.assertEqual(self.calls(role), [], role)
+
+    def test_a_short_camera_count_gets_a_table_bars_and_says_why_it_is_zero(self):
+        self.reduce.summary = generic_out("count", {
+            "i0": check(0.0, ["zero"]), "sc": check(0.0, ["zero"]),
+            "fs1_cam_stats1_total": check(5.2e6, std=1.1e3), "fs1_cam_stats1_centroid_x": check(311.4, std=0.2)})
+        self.agent.on_run_stop(engineering_run("r1", 3, "nbs_count", {
+            "i0": [0.0] * 3, "sc": [0.0] * 3, "fs1_cam_stats1_total": [5.2e6] * 3}))
+        self.no_calls()
+        summary = self.reduce.calls[0]
+        self.assertEqual(summary[:2], ["summary", "r1"])
+        self.assertEqual(summary[summary.index("--type") + 1], "count")
+        (plot,) = self.plot_args()
+        self.assertEqual(plot[plot.index("--kind") + 1], "bars")
+        self.assertNotIn("--average", plot)
+        tile = self.tiles.get("plotter")
+        self.assertEqual(tile["severity"], "info")
+        self.assertIn("scan 3 nbs_count on s1 (count, 3 pts)", tile["message"])
+        self.assertIn("fs1_cam_stats1_total 5.2e+06 ± 1.1e+03", tile["message"])
+        self.assertIn("i0, sc zero: screen in?", tile["message"])
+        self.assertTrue(tile["figure"].startswith("att:"))
+
+    def test_a_long_count_is_plotted_against_time(self):
+        self.reduce.summary = generic_out("count", {"i0": check(110.0), "sc": check(30.0)}, x="time")
+        self.agent.on_run_stop(engineering_run("r1", 4, "nbs_count", {"i0": [110.0] * 10, "sc": [30.0] * 10}))
+        (plot,) = self.plot_args()
+        self.assertEqual(plot[plot.index("--kind") + 1], "panels")
+        self.assertEqual(self.tiles.get("plotter")["severity"], "ok")
+        self.no_calls()
+
+    def test_a_mirror_scan_shows_its_plateau_and_raises_no_xas_flags(self):
+        peak = {"max": 120.0, "max_at": 0.0, "plateau": [-0.1, 0.1], "fwhm": 0.45, "max_at_edge": False, "flat": False}
+        self.reduce.summary = generic_out("scan", {"i0": check(80.0, peak=peak), "sc": check(0.0, ["zero"])},
+                                          x="mir1_pitch")
+        x = list(np.linspace(-0.5, 0.5, 11))
+        self.agent.on_run_stop(engineering_run("r1", 6, "nbs_scan", {"mir1_pitch": x, "i0": [1.0] * 11, "sc": [0.0] * 11},
+                                               dims=["mir1_pitch"]))
+        self.no_calls()
+        (plot,) = self.plot_args()
+        self.assertEqual(plot[plot.index("--kind") + 1], "panels")
+        self.assertNotIn("--mark-max", plot)
+        message = self.tiles.get("plotter")["message"]
+        self.assertIn("i0 max 120 at 0 (plateau -0.1 to 0.1, FWHM 0.45)", message)
+        self.assertIn("sc zero", message)
+        self.assertNotIn("screen in?", message)
+
+    def test_a_fly_scan_marks_its_max(self):
+        peak = {"max": 9.0, "max_at": 1.43, "plateau": [1.43, 1.43], "fwhm": None, "max_at_edge": True, "flat": False}
+        self.reduce.summary = generic_out("fly", {"ref": check(3.0, peak=peak)}, x="grating")
+        self.agent.on_run_stop(engineering_run("r1", 7, "fly_max", {"grating": [1.0, 1.2, 1.43], "ref": [1.0, 3.0, 9.0]},
+                                               dims=["grating"], maximizer_args={"max_channel": "ref"}))
+        (plot,) = self.plot_args()
+        self.assertIn("--mark-max", plot)
+        self.assertIn("ref max 9 at 1.43 (at the scan's edge", self.tiles.get("plotter")["message"])
+        self.no_calls()
+
+    def test_a_grid_scan_is_mapped_and_staged_baseline_flags_still_go_out(self):
+        self.reduce.summary = generic_out("grid", {"sc": check(5.0)}, x="x",
+                                          flags=["staged_baseline: bar_cam missing (disconnected)"])
+        self.agent.on_run_stop(engineering_run("r1", 8, "nbs_grid_scan", {"y": [0, 0, 1, 1], "x": [0, 1, 1, 0], "sc": [1, 2, 3, 4]},
+                                               dims=["y", "x"], shape=[2, 2]))
+        (plot,) = self.plot_args()
+        self.assertEqual(plot[plot.index("--kind") + 1], "map")
+        self.assertEqual(len(self.calls("integrity")), 1)
+        self.assertIn("staged_baseline", self.calls("integrity")[0]["env"]["NBS_ASSISTANT_PROMPT"])
+
+    def test_a_plot_setting_still_wins(self):
+        self.reduce.summary = generic_out("count", {"i0": check(110.0), "sc": check(30.0)})
+        PlotterTests.confirm_setting(self, "plan:nbs_count", kind="raw", norm="i0")
+        self.agent.on_run_stop(engineering_run("r1", 4, "nbs_count", {"i0": [110.0] * 3, "sc": [30.0] * 3}))
+        (plot,) = self.plot_args()
+        self.assertEqual(plot[plot.index("--kind") + 1], "raw")
+        self.assertEqual(plot[plot.index("--norm") + 1], "i0")
 
 
 class HealthTests(WorkerTestCase):

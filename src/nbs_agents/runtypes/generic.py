@@ -91,7 +91,8 @@ def norm_drop(facts: RunFacts, history: RunHistory, ctx: RunContext, cfg: dict) 
     """
     ``generic.norm_drop`` (flag): the normalization mean is below
     ``norm_drop_fraction`` of its median over the last ``history_runs``
-    successful runs (at least two).
+    successful runs (at least two). A normalization of zero in a run that
+    read a camera is a screen in the beam, not a drop: that is ``info``.
     """
     i0 = norm_mean(facts, ctx)
     if i0 is None or not success(facts):
@@ -100,10 +101,18 @@ def norm_drop(facts: RunFacts, history: RunHistory, ctx: RunContext, cfg: dict) 
     if len(recent) < 2:
         return []
     baseline = history.median(("stats", "detectors", ctx.norm, "mean"), max(1, cfg["history_runs"]), where=success)
+    if baseline > 0 and i0 <= 0 and camera_in(facts):
+        return _finding("info", "generic.norm_drop",
+                        f"i0 zero (recent baseline {_fmt(baseline)}) with a camera read: screen in?", facts)
     if baseline > 0 and i0 < cfg["norm_drop_fraction"] * baseline:
         return _finding("flag", "generic.norm_drop",
                         f"i0 {_fmt(i0)} well below recent baseline {_fmt(baseline)}", facts)
     return []
+
+
+def camera_in(facts: RunFacts) -> bool:
+    """Whether the run read a camera (an image or its stats total among its data keys)."""
+    return any("cam" in k and (k.endswith("_image") or k.endswith("_stats1_total")) for k in facts.data_keys)
 
 
 def low_signal(facts: RunFacts, history: RunHistory, ctx: RunContext, cfg: dict) -> list[Finding]:

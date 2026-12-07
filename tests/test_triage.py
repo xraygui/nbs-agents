@@ -1,5 +1,6 @@
 """Run-type checks: pure functions of a run, the runs before it and the settings."""
 
+import dataclasses
 import os
 import unittest
 
@@ -67,6 +68,13 @@ class GenericCheckTests(unittest.TestCase):
         self.assertEqual(texts(facts(i0=60.0), history), [])
         failed = [facts("c", i0=1.0, status="abort")] * 3
         self.assertEqual(len(texts(facts(i0=40.0), history + failed)), 1)
+
+    def test_a_zero_norm_with_a_camera_read_is_a_screen_not_a_drop(self):
+        history = [facts("a", i0=100.0), facts("b", i0=110.0)]
+        camera = dataclasses.replace(facts(i0=0.0, run_type="count"), data_keys=("i0", "sc", "fs1_cam_stats1_total"))
+        self.assertEqual(texts(camera, history),
+                         [("info", "generic.norm_drop", "i0 zero (recent baseline 105) with a camera read: screen in?")])
+        self.assertEqual(texts(facts(i0=0.0, run_type="count"), history)[0][0], "flag")
 
     def test_low_signal_is_off_by_default_and_judged_against_the_plan(self):
         flat = facts(problems=["flat"])

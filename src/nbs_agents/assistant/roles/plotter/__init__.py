@@ -13,7 +13,16 @@ newly confirmed one re-plots the newest run in its scope at once (its
 role's tile and record, and passes the reducer's surprise flags and repeat
 mismatches on as ``flag`` events (to the integrity role, if one takes them).
 Series across samples, doses or positions are the chat role's to judge, at
-the end of each group. It calls the role's model only when the keys come back
+the end of each group.
+
+That is for spectra (the ``xas`` run type). Every other run is plotted by its
+run type's recipe (``RunType.plot_recipe``, ``plot_engineering``): a short
+count as a table on the tile and a bar figure, a longer one against time, a
+motor or fly scan as panels against the motor with each detector's peak on
+the tile (a fly scan's maximized channel, with its maximum marked), a grid
+as heatmaps. Detectors that read zero or flat are said on the tile ("i0, sc
+zero: screen in?" when a camera sees beam); no model is asked, and only
+staged-baseline problems go out as flags. For a spectrum it calls the model only when the keys come back
 ambiguous or the chosen signal is flat; that call picks the keys (the prompt
 is ``keys.md``), and its choice is kept per plan and set of data keys, so the
 next such run is plotted without a call.
@@ -173,6 +182,69 @@ def summary_line(job: dict[str, Any], summary: dict[str, Any]) -> str:
     if why:
         text += f" (keys: {why})"
     return text
+
+
+def plot_type(run: dict[str, Any]) -> Any:
+    """The run type whose recipe plots a run: its ``run_type`` (xas or generic from ``kind`` before run types)."""
+    from nbs_agents.runtypes import get_run_type
+
+    name = run.get("run_type") or ("xas" if run.get("kind") == "xas" else "generic")
+    try:
+        return get_run_type(name)
+    except KeyError:
+        return get_run_type("generic")
+
+
+def _g(value: Any) -> str:
+    return f"{value:.3g}" if isinstance(value, (int, float)) else str(value)
+
+
+def table_text(signals: dict[str, Any]) -> str:
+    """A short count's detectors as ``i0 1.2e+05 ± 30, sc 3.4e+03 ± 2``."""
+    cells = []
+    for name, entry in signals.items():
+        mean = (entry.get("check") or {}).get("mean")
+        if mean is None:
+            continue
+        std = entry.get("std")
+        cells.append(f"{name} {_g(mean)}" + (f" ± {_g(std)}" if std else ""))
+    return ", ".join(cells)
+
+
+def peak_text(name: str, entry: dict[str, Any]) -> str:
+    """Where a signal is largest, as ``sc max 120 at 0.05 (plateau -0.1 to 0.1, FWHM 0.45)``; empty when unknown."""
+    peak = entry.get("peak") or {}
+    if peak.get("max") is None or peak.get("flat"):
+        return ""
+    bits = []
+    plateau = peak.get("plateau")
+    if plateau and plateau[0] != plateau[1]:
+        bits.append(f"plateau {_g(plateau[0])} to {_g(plateau[1])}")
+    if peak.get("fwhm") is not None:
+        bits.append(f"FWHM {_g(peak['fwhm'])}")
+    if peak.get("max_at_edge"):
+        bits.append("at the scan's edge: the peak may be outside the range")
+    return f"{name} max {_g(peak['max'])} at {_g(peak['max_at'])}" + (f" ({', '.join(bits)})" if bits else "")
+
+
+def quiet_text(signals: dict[str, Any]) -> str:
+    """
+    What shows nothing, said plainly: ``i0, sc zero: screen in?`` when the
+    detectors are zero but a camera sees something, else which are zero
+    and which flat.
+    """
+    def has(entry: dict[str, Any], problem: str) -> bool:
+        return problem in ((entry.get("check") or {}).get("problems") or [])
+
+    zero = [n for n, e in signals.items() if has(e, "zero") or has(e, "all_non_finite")]
+    flat = [n for n, e in signals.items() if n not in zero and has(e, "flat")]
+    camera = [n for n in signals if n not in zero and n.endswith("_total") and "cam" in n]
+    parts = []
+    if zero:
+        parts.append(f"{', '.join(zero)} zero" + (": screen in?" if camera else ""))
+    if flat:
+        parts.append(f"{', '.join(flat)} flat")
+    return "; ".join(parts)
 
 
 class Plotter(Role):
@@ -402,9 +474,16 @@ class Plotter(Role):
         if not replot:
             self.remember_run(run)
         options, used = effective(self.settings(), run)
+        run_type = plot_type(run)
+        if run_type.plot_recipe().signals != "keys":
+            self.plot_engineering(run, run_type, options, used, replot)
+            return
         key = cache_key(run.get("plan"), run.get("data_keys"))
         choice = self.choice(key)
         x_args = ["--x", options["x"]] if options.get("x") else []
+        if run_type.name != "xas":
+            # A spectrum of another type (a plugin's): the assistant's type, as it knows the plan tables
+            x_args += ["--type", run_type.name]
         status, summary = self._reduce(["summary", uid] + setting_args(choice, options) + x_args, retry=True)
         if options.get("signal") or options.get("norm"):
             choice = {"signal": options.get("signal"), "norm": options.get("norm")}  # a person chose; ask no model
@@ -494,6 +573,75 @@ class Plotter(Role):
             events.append(("flag", f"{line}: repeats that do not match the others: {', '.join(mismatch)}", members))
         if events:
             self.ctx.emit(*(Event(kind, text, self.ctx.clock(), tuple(uids)) for kind, text, uids in events))
+
+    def plot_engineering(self, run: dict[str, Any], run_type: Any, options: dict[str, Any], used: list[str],
+                         replot: Optional[str]) -> None:
+        """
+        Plot a run that is not a spectrum (a count, a motor scan, a fly scan,
+        a grid) by its type's recipe, without a model call: its detectors
+        raw, in panels against the motor or time, as heatmaps for a grid, or
+        for a short count as a table on the tile and a bar figure. A signal
+        that shows nothing is said on the tile. Only staged-baseline problems
+        go out as flags: edge flags are a spectrum's. The run is plotted on
+        its own, never averaged with others.
+        """
+        uid = run["uid"]
+        recipe = run_type.plot_recipe()
+        x_args = ["--x", options["x"]] if options.get("x") else []
+        chosen = ["--type", run_type.name] + setting_args(None, options) + x_args
+        status, summary = self._reduce(["summary", uid] + chosen, retry=True)
+        if status != 0:
+            self.report_error(run, f"nbs-reduce summary failed: {summary.get('error')}")
+            return
+        keys = summary.get("keys") or {}
+        signals = summary.get("signals") or {}
+        head = f"scan {run.get('scan_id')} {run.get('plan')}"
+        if run.get("sample"):
+            head += f" on {run['sample']}"
+        line = f"{head} ({run_type.name}, {run.get('points')} pts)"
+        if not keys.get("signal"):
+            why = "; ".join(keys.get("warnings") or []) or "no detectors"
+            self.post("info", f"{line}: nothing to plot ({why})", None, [uid], None)
+            return
+        table = recipe.table_points and (run.get("points") or 0) <= recipe.table_points
+        kind = options.get("kind") or ("bars" if table else recipe.kinds[0])
+        parts = [table_text(signals)] if table else []
+        parts += [p for p in (peak_text(name, entry) for name, entry in signals.items()) if p][:3]
+        nothing = quiet_text(signals)
+        if nothing:
+            parts.append(nothing)
+        name = f"scan{run.get('scan_id') or uid[:8]}"
+        out_file = f"{PLOTS_DIR}/{name}-{kind}{'-replot' if replot else ''}.png"
+        extra = ["--mark-max"] if recipe.mark_max and kind == "panels" else []
+        status, plotted = self._reduce(["plot", uid, "--kind", kind, "-o", out_file] + extra + chosen)
+        figures, failed = [], []
+        if status != 0:
+            LOGGER.warning("Plotter %s: %s plot of %s failed: %s", self.name, kind, uid, plotted.get("error"))
+            failed.append(f"{kind} plot failed: {plotted.get('error')}")
+        else:
+            what = {"bars": "each detector's mean", "map": "a map of each detector"}.get(
+                kind, "each detector against " + (keys.get("x") or "the point number"))
+            try:
+                att = self.attachments.put(self.workdir / out_file, alt=f"{head}: {what}", run_uid=uid,
+                                           caption=plotted.get("caption"), role=self.name)
+                figures.append((what, att["id"]))
+            except (OSError, ValueError) as exc:
+                LOGGER.warning("Plotter %s could not store %s: %s", self.name, out_file, exc)
+            failed += [w for w in plotted.get("warnings") or [] if "points measured" in w]
+        flags = summary.get("flags") or []
+        if run.get("status") in ("fail", "abort"):
+            parts.append(f"exit status {run.get('status')}")
+        if used:
+            parts.append(f"plot settings {', '.join(used)}")
+        tile = line + (": " + "; ".join(parts) if parts else "")
+        if replot:
+            tile = f"re-plotted for plot setting {replot}: " + tile
+        tile += (f"; flags: {', '.join(flags)}" if flags else "") + "".join(f"; {f}" for f in failed)
+        severity = "warn" if failed and not figures else ("info" if flags or nothing else "ok")
+        text = tile + "".join(f"\n\n![{what}](att:{att})" for what, att in figures)
+        self.post(severity, tile, text, [uid], figures[0][1] if figures else None)
+        if flags and not replot:
+            self.ctx.emit(*(Event("flag", f"{line}: reducer flag {flag}", self.ctx.clock(), (uid,)) for flag in flags))
 
     def ask_for_keys(self, run: dict[str, Any], key: str, why: str, output: dict[str, Any]) -> None:
         """Queue a ``keys`` call for the role's model, with nbs-reduce's output."""

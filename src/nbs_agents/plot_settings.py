@@ -12,7 +12,7 @@ directive for the plotter role with a ``settings`` field::
               | {"kind": "plan", "plan": str, "sample": str or None}
               | {"kind": "all"},
      "options": {"signal": [str], "norm": str ("none" for no normalization),
-                 "x": str, "kind": "ratio" | "normalized" | "raw",
+                 "x": str, "kind": "ratio" | "normalized" | "raw" | "panels" | "map" | "bars",
                  "average": bool, "exclude": [str]},   # every option optional
      "why": str}
 
@@ -25,7 +25,7 @@ and the newest of equals. All of them beat the plotter's kept key choices.
 import shlex
 from typing import Any, Optional
 
-PLOT_KINDS = ("ratio", "normalized", "raw")
+PLOT_KINDS = ("ratio", "normalized", "raw", "panels", "map", "bars")
 SCOPE_RANK = {"series": 0, "plan": 1, "all": 2}
 OPTIONS = ("signal", "norm", "x", "kind", "average", "exclude")
 

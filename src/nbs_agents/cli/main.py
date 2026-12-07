@@ -26,6 +26,7 @@ from typing import Any
 import numpy as np
 
 from nbs_agents.agentlog import ASSISTANT_POST_KINDS, AUTONOMY_LEVELS, assistant_uid
+from nbs_agents.plot_settings import PLOT_KINDS
 from nbs_agents.tiles import SEVERITIES
 from .config import ASSISTANT_ROLE, DEFAULT_CATALOG, ROLES, CliConfig
 from .core import NO_BEAM_MAP, Beamline, CliError, refuse_read_only
@@ -400,7 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--signal", action="append", metavar="KEY", help="signal key; repeat for several")
     q.add_argument("--norm", metavar="KEY", help="normalization key, or none for no normalization")
     q.add_argument("--x", metavar="KEY", help="axis key")
-    q.add_argument("--kind", choices=("ratio", "normalized", "raw"), help="what the tile's plot shows")
+    q.add_argument("--kind", choices=PLOT_KINDS, help="what the tile's plot shows")
     avg = q.add_mutually_exclusive_group()
     avg.add_argument("--average", dest="average", action="store_true", default=None,
                      help="draw the series' average (the default for repeats)")
