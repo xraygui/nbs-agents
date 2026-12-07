@@ -120,7 +120,8 @@ matplotlib, pyyaml, pyepics) adds Claude Code agents:
   `nbs-cli`.
 - **The beamline assistant**: a read-only Claude that triages every run, posts
   summaries, advice and alerts, and answers operator questions. Triage gives
-  each run a run type (`generic`, `xas`, or a plugin's) whose checks raise the
+  each run a run type (`generic`, `count`, `scan`, `fly`, `grid`, `xas`, or a
+  plugin's) whose checks raise the
   alerts and flags; `[assistant.triage] disable = ["generic.short_run", ...]`
   switches checks off, and `[assistant.triage.generic]` (`norm_drop_fraction`,
   `history_runs`, `short_run`, `low_signal`) and `[assistant.triage.xas]`
@@ -139,11 +140,11 @@ groups:
 | Group | What it adds |
 |---|---|
 | `nbs_agents.config_defaults` | a dict of tables (`{"nbs_cli": {...}, "assistant": {...}}`) of default settings, under the config file and `NBS_*` variables |
-| `nbs_agents.run_types` | a `RunType` (`nbs_agents.runtypes`): which runs it fits, the reduce operations it runs, its checks and run line; replaces a built-in type (`generic`, `xas`) of the same name |
+| `nbs_agents.run_types` | a `RunType` (`nbs_agents.runtypes`): which runs it fits, the reduce operations it runs, its checks, run line and plot recipe; replaces a built-in type (`generic`, `count`, `scan`, `fly`, `grid`, `xas`) of the same name |
 | `nbs_agents.reduce_ops` | a `ReduceOp` (`nbs_agents.reduce.ops`): a deterministic reduction run types name, and `nbs-reduce op NAME RUN` runs |
 | `nbs_agents.sample_layout` | `layout(samples)` for `nbs-cli samples --layout` |
 | `nbs_agents.skill_addenda` | a folder of `<skill-name>.md` files appended to the bundled skills |
-
+| `nbs_agents.assistant_roles` | a `Role` class (`nbs_agents.assistant.roles`) by kind: a new kind adds a role type, a built-in's kind (`summarizer`, `digest`, `headless`, `plotter`, `health`, `integrity`) replaces it |
 | `nbs_agents.beamline_info` | a `BeamlineInfo` provider: the beam map, device descriptions, samples, plan time estimates, XAS plans and `add` warnings |
 | `nbs_agents.settings` | extra `[nbs_cli]` settings and their defaults, in `config.extra` |
 | `nbs_agents.sandbox_paths` | files the package's nbs-cli needs inside bwclaude, such as a password file |
@@ -178,6 +179,109 @@ this table says `nbs-agents-assistant`:
 Each takes `--beamline NAME`. `nbs-agents-assistant runner` is `nbs-agents-runner` plus the
 `--assistant-only` switch; run the runner through it (or these tasks) rather
 than `nbs-agents-runner` directly.
+
+
+#### Extending the assistant
+
+The assistant is a harness (`nbs_agents.assistant.harness.Assistant`) that
+routes events to roles, launches their Claude calls and carries out what they
+return. What a role does, what a run is and how it is reduced are classes a
+beamline package can add or replace by name, without changing nbs-agents.
+sst-assistant is the worked example: its `xas` run type
+(`sst_assistant.runtypes:SstXasRunType`) subclasses the built-in to add the
+reference-edge check, and lists its `ref_edge` reduce operation
+(`sst_assistant.reducers:RefEdge`).
+
+**Roles** (`nbs_agents.assistant.roles`). Each `[assistant.roles.NAME]` table
+picks a class with `kind` (`worker` is its old name); the chat role's two
+classes, without and with a driver session, come from `[assistant.manager]`
+(`idle = "summarizer"`, `driver = "digest"`). A `Role` subclass sets `kind`
+and overrides what it needs:
+
+| Method | Called | Returns |
+|---|---|---|
+| `accept(event)` | under the lock, for each event routed to it | `Accepted.QUEUE` (wait for a call), `DONE` (handled without a model) or `DROP` |
+| `on_tick(now)` | under the lock, each timer tick | events and actions |
+| `plan_call(events)` | outside the lock, for a batch of queued events | a `CallSpec` (prompt, model, skill), or None for no call |
+| `prompt(events)`, `instructions(events)`, `snapshot_parts()`, `model_for(events)` | by the default `plan_call` | the prompt, the role's own lines, the snapshot parts it shows, the model |
+| `on_call_done(result)` | under the lock, when its call ended | actions |
+| `start()`, `stop()` | with the runner | for a role with its own thread (the plotter) |
+
+`takes_directives = False` keeps confirmed free-text directives out of its
+prompt (the plotter's: it takes plot settings instead). A role sees the
+assistant only through its `RoleContext` (`self.ctx`): the clock, beamline,
+config and workdir, its record and saved state, the driver sessions, its
+active directives, `takes(kind)`, `busy(kind)`, `quiet_since(kind)` and a
+prompt `snapshot`. Actions are dataclasses in `nbs_agents.assistant.types`:
+`Post` (a record entry), `Tile`, `Emit` (an event, optionally to one role),
+`Reply` (to another role's request), `Note`, `State` (saved across a
+restart), `Tag` and `NotebookEntry`. Return them from `on_tick` and
+`on_call_done`; from a role's own thread, hand them to `ctx.emit`, which takes
+the lock; from `accept` or `on_tick`, `ctx.queue` carries them out at once.
+
+The lock rule: one lock guards the harness's tables and is never held across
+slow work. Code under it (`accept`, `on_tick`, `on_call_done`) must not
+block; record writes, tiles, launches and prompts run after it is released
+(`Assistant.after`). A role's thread never touches the harness except through
+`ctx.emit`. Each event kind (`run`, `alert`, `flag`, `group_end`, `checkin`,
+`digest`, `beam`) goes to exactly one role, and there is exactly one chat
+role; the config is checked for both at start-up.
+
+**Run types** (`nbs_agents.runtypes`). Every finished run is classified into
+one type: each type's `match(start, ctx)` scores it (0 for no), the highest
+wins, and a tie goes to the type registered later, so a plugin beats a
+built-in. `generic` always scores 1. The built-ins:
+
+| Type | Matches | Reduces | Plot recipe |
+|---|---|---|---|
+| `generic` | every run (1) | `stats` | hinted detectors in panels |
+| `count` | no scan axis (2) | `stats` | ≤5 points: a table on the tile and bars; more: panels against time |
+| `scan` | one axis, not energy (2) | `stats`, `peak` | panels against the motor, peaks on the tile |
+| `fly` | `maximizer_args` or a fly plan (3) | `stats`, `peak` | the maximized channel, its maximum marked |
+| `grid` | two axes, or a 2-D `shape` (3) | `stats` | a heatmap per detector |
+| `xas` | `scantype = "xas"` (3), an energy axis or a plan-table XAS plan (2) | `stats`, `xas_edge` | edge-step normalized and raw; repeats averaged |
+
+A `RunType` subclass sets `name`, `reduce` (operation names, in order),
+`label_keys` (start-document keys that join the group key, such as `edge`),
+`summary_kind` (the summary's `kind`, its name by default) and `defaults`
+(settings under `[assistant.triage.NAME]`), and overrides `match`,
+`reduce_keys` (the keys its operations work on), `check(facts, history,
+ctx)` (a list of `Finding`s: `alert`, `flag` or `info`, with a code such as
+`xas.low_jump_to_noise` that `[assistant.triage] disable` names),
+`summary`, `describe` and `plot_recipe`. A `PlotRecipe`
+(`nbs_agents.runtypes.plot`) gives the plot `kinds`, which `signals`
+(`keys`: the spectroscopy key rules and the plotter's model call when they are
+ambiguous; `hinted`; `max_channel`), the `x` axis (`axis`, `time`, `point`),
+the summary `analysis` (`edge`, `peak`, `stats`), `mark_max`, `average` and
+`table_points`. The generic checks (exit status, non-finite points, beam,
+short runs, normalization drop) run on every run whatever its type.
+
+**Reduce operations** (`nbs_agents.reduce.ops`). A `ReduceOp` subclass sets
+`name` and `doc` and is called as `op(data, keys, params)` with the run's
+arrays and a `ReduceKeys`; it returns a JSON-able dict, deterministically.
+The built-ins are `stats`, `xas_edge` and `peak`. Run types list them by
+name, the assistant keeps their outputs as the run's metrics, and
+`nbs-reduce op NAME RUN` runs one by hand. Parameters come from
+`[assistant.triage.TYPE.OP]`.
+
+Register them in the beamline package's `pyproject.toml`:
+
+```toml
+[project.entry-points."nbs_agents.run_types"]
+xas = "sst_assistant.runtypes:SstXasRunType"       # replaces the built-in xas
+
+[project.entry-points."nbs_agents.reduce_ops"]
+ref_edge = "sst_assistant.reducers:RefEdge"
+
+[project.entry-points."nbs_agents.assistant_roles"]
+integrity = "my_beamline.roles:Integrity"          # replaces a built-in role kind
+notes = "my_beamline.roles:Notes"                  # a new kind: [assistant.roles.notes] kind = "notes"
+```
+
+`tests/test_plugin_run_type.py` takes a plugin run type and reduce operation
+through classification, reduction, checks, the plotter and `nbs-reduce
+--type`; `tests/test_assistant_role_classes.py` replaces a built-in role and
+adds one.
 
 ### nbs-cli
 
@@ -227,13 +331,21 @@ prints JSON (`--text` for people); errors exit 1.
 | Command | What it does |
 |---|---|
 | `nbs-reduce keys RUN` | Each data key's role (detector or motor), `_desc`, hints and a signal check (zero, flat, no structure, clipped, non-finite), then the keys the rules settle |
-| `nbs-reduce summary RUN [--signal K] [--norm K]` | Edge jump, e0, noise, jump to noise, pre/post-edge slopes and curvature, and surprise flags |
+| `nbs-reduce summary RUN [--signal K] [--norm K] [--type T] [--analysis edge\|peak\|stats]` | For a spectrum: edge jump, e0, noise, jump to noise, pre/post-edge slopes and curvature, and surprise flags. For a count, scan, fly scan or grid: each detector's check and, along a scan, its peak (max and where, FWHM, plateau, centroid, max at the edge) |
 | `nbs-reduce op NAME RUN [--param NAME=VALUE]` | One reduce operation (`stats`, `xas_edge`, a plugin's), as the assistant's triage runs it; `op list` names them |
 | `nbs-reduce norm RUN [...] [-o FILE.csv]` | Signal over normalization, and edge-step normalized |
 | `nbs-reduce compare RUN --to RUN\|ref:ID` | Energy shift, scale and residual against another run or a reference scan |
-| `nbs-reduce plot RUN [RUN...] -o FILE.png [--kind ratio\|normalized\|raw]` | Overlay with a caption naming the keys |
+| `nbs-reduce plot RUN [RUN...] -o FILE.png [--kind ratio\|normalized\|raw\|panels\|map\|bars] [--mark-max]` | Overlay with a caption naming the keys; `panels` puts each detector in its own panel, `map` draws a grid scan's heatmap (snaking and short grids handled), `bars` each detector's mean |
 
-It never guesses which keys to use. The signal and normalization are each
+Each run is reduced as its run type (above; `--type` picks one). A count,
+scan, fly scan or grid has its keys chosen without guessing and is never
+ambiguous: the maximized channel for a fly scan, else the hinted 1-D
+detectors other than setpoints, images, the reference and the axes (a
+camera's total and centroids only), raw against the motor, or time for a
+count; `--signal`, `--norm`, `--x` and a `[reduce.defaults]` rule with a
+signal still come first.
+
+For a spectrum it never guesses which keys to use. The signal and normalization are each
 settled by the first of: `--signal`/`--norm`; a `[reduce.defaults.<plan or
 scantype>]` rule whose `when` matches the run's baseline at its start; the
 detector roles the run recorded (nbs-bl's `plot_hints`: `primary`,
