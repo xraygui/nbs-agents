@@ -148,25 +148,6 @@ def test_config_defaults_sit_under_the_file_and_environment(monkeypatch):
     assert AgentsConfig.load().qs_addr  # tables of other classes are ignored
 
 
-def test_reducer_plugins_add_to_every_summary(monkeypatch):
-    import importlib.metadata
-
-    import numpy as np
-
-    from nbs_agents.cli import summaries
-
-    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
-        summaries.REDUCERS_ENTRY_POINT: [("bl", "plugin_targets:reducer")],
-    }))
-    summaries.plugin_reducers.cache_clear()
-    try:
-        start, data = {"detectors": ["d"]}, {"d": np.array([1.0, 2.0])}
-        assert summaries.summarize(start, data, summaries.SummaryContext(reference="ref"))["extra"] == "generic"
-        assert "extra" not in summaries.summarize(start, data, summaries.SummaryContext())
-    finally:
-        summaries.plugin_reducers.cache_clear()
-
-
 def test_sample_layout_comes_from_a_plugin(monkeypatch):
     import importlib.metadata
 

@@ -2,17 +2,12 @@
 Run summaries, shared by nbs-cli's run summaries, the assistant's triage and
 nbs-reduce. A run's type (``nbs_agents.runtypes``) chooses the reduce
 operations (``nbs_agents.reduce.ops``) and builds the summary from them.
-
-``nbs_agents.reducers`` (deprecated): a beamline package may still add to
-every summary through this entry point group: each entry is a callable
-``reducer(start, data, ctx, summary)`` returning a dict of extra values (or
-None), applied in name order after the run type's summary. New code should
-register a reduce operation (``nbs_agents.reduce_ops``) and a run type that
-lists it (``nbs_agents.run_types``) instead.
+A beamline package adds values to a summary with a reduce operation
+(``nbs_agents.reduce_ops``) and a run type that lists it
+(``nbs_agents.run_types``).
 """
 
-from functools import lru_cache
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 
@@ -21,8 +16,6 @@ from nbs_agents.runtypes.context import RunContext
 
 from .ops import ReduceKeys, _round, dimension_keys, noise_estimate  # noqa: F401
 from .ops.xas_edge import baseline_metrics, edge_metrics  # noqa: F401
-
-REDUCERS_ENTRY_POINT = "nbs_agents.reducers"
 
 # The old name of RunContext, which reducer plugins and callers still use
 SummaryContext = RunContext
@@ -117,10 +110,3 @@ def summarize(start: dict[str, Any], data: dict[str, np.ndarray], ctx: RunContex
     """
     return reduce_run(start, data, ctx).summary
 
-
-@lru_cache(maxsize=1)
-def plugin_reducers() -> tuple[Callable, ...]:
-    """Reducers from installed beamline packages (``nbs_agents.reducers``, deprecated), in name order."""
-    from importlib.metadata import entry_points
-
-    return tuple(entry.load() for entry in sorted(entry_points(group=REDUCERS_ENTRY_POINT), key=lambda e: e.name))

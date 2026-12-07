@@ -101,8 +101,7 @@ class Reduced:
     labels : dict
         Its labels for the run.
     metrics : dict
-        Each operation's output by name, ``run`` (``num_points``), and
-        ``reducers`` (values from deprecated ``nbs_agents.reducers`` plugins).
+        Each operation's output by name, and ``run`` (``num_points``).
     summary : dict
         The run summary nbs-cli shows (``nbs_agents.reduce.metrics.summarize``).
     """
@@ -130,23 +129,13 @@ def reduce_run(start: dict[str, Any], data: dict[str, np.ndarray], ctx: RunConte
     -------
     Reduced
     """
-    from nbs_agents.reduce.metrics import plugin_reducers
-
     if not data:
         return Reduced(get_run_type(GENERIC), summary={"kind": "empty", "points": 0},
                        metrics={"run": {"num_points": start.get("num_points")}})
     run_type = classify(start, ctx)
     ops = run_type.run_ops(start, data, ctx)
     summary = run_type.summary(start, ops, ctx)
-    extras: dict[str, Any] = {}
-    for reducer in plugin_reducers():
-        extra = reducer(start, data, ctx, summary)
-        if extra:
-            summary.update(extra)
-            extras.update(extra)
     metrics = {**ops, "run": {"num_points": start.get("num_points")}}
-    if extras:
-        metrics["reducers"] = extras
     return Reduced(run_type, run_type.labels(start, ctx), metrics, summary)
 
 

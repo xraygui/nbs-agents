@@ -141,7 +141,6 @@ groups:
 | `nbs_agents.config_defaults` | a dict of tables (`{"nbs_cli": {...}, "assistant": {...}}`) of default settings, under the config file and `NBS_*` variables |
 | `nbs_agents.run_types` | a `RunType` (`nbs_agents.runtypes`): which runs it fits, the reduce operations it runs, its checks and run line; replaces a built-in type (`generic`, `xas`) of the same name |
 | `nbs_agents.reduce_ops` | a `ReduceOp` (`nbs_agents.reduce.ops`): a deterministic reduction run types name, and `nbs-reduce op NAME RUN` runs |
-| `nbs_agents.reducers` | deprecated: `reducer(start, data, ctx, summary)` returning extra run-summary values; use a reduce operation and a run type |
 | `nbs_agents.sample_layout` | `layout(samples)` for `nbs-cli samples --layout` |
 | `nbs_agents.skill_addenda` | a folder of `<skill-name>.md` files appended to the bundled skills |
 
