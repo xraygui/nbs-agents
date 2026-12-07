@@ -8,6 +8,7 @@ from .base import RunType, _fmt, legacy_summary_detectors, success
 from .context import RunContext
 from .facts import Finding, RunFacts
 from .history import RunHistory
+from .plot import XAS_RECIPE, PlotRecipe
 
 
 class XasRunType(RunType):
@@ -45,6 +46,10 @@ class XasRunType(RunType):
                 out[key] = start[key]
         out.update({k: v for k, v in (ops.get("xas_edge") or {}).items() if k not in BASELINE_KEYS})
         return out
+
+    def plot_recipe(self) -> PlotRecipe:
+        """Edge-step normalized spectra (repeats averaged) and the raw signal and normalization."""
+        return XAS_RECIPE
 
     def check(self, facts: RunFacts, history: RunHistory, ctx: RunContext) -> list[Finding]:
         cfg = ctx.settings(self)

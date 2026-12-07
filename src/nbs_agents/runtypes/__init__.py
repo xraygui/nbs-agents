@@ -3,7 +3,9 @@ Run types: what a finished run is, which reduce operations run on it, what
 to check and how to describe it. Shared by the assistant's triage, nbs-cli
 run summaries and nbs-reduce.
 
-nbs-agents ships ``generic`` (every run) and ``xas``. A beamline package adds
+nbs-agents ships ``generic`` (every run), ``xas``, and for runs that are not
+spectra ``count``, ``scan``, ``fly`` and ``grid`` (``engineering``); each also
+says how to plot its runs (``plot_recipe``). A beamline package adds
 run types, or replaces one of the same name, through the
 ``nbs_agents.run_types`` entry point group: each entry is a ``RunType``
 subclass (or instance), registered after the built-ins in name order.
@@ -23,12 +25,16 @@ import numpy as np
 from .base import RunType, legacy_fields, run_line  # noqa: F401
 from .context import RunContext
 from .facts import Finding, RunFacts  # noqa: F401
+from .engineering import CountRunType, FlyRunType, GridRunType, ScanRunType
 from .generic import GenericRunType
 from .history import RunHistory  # noqa: F401
+from .plot import PlotRecipe  # noqa: F401
 from .xas import XasRunType
 
 RUN_TYPES_ENTRY_POINT = "nbs_agents.run_types"
-BUILTIN_RUN_TYPES = (GenericRunType, XasRunType)
+# In registration order: a tie goes to the later type, so an energy scan an XAS
+# plan list names is xas, not scan or count
+BUILTIN_RUN_TYPES = (GenericRunType, CountRunType, ScanRunType, FlyRunType, GridRunType, XasRunType)
 GENERIC = "generic"
 
 

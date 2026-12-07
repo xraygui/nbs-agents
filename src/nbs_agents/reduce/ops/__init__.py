@@ -3,7 +3,7 @@ Reduce operations: deterministic, documented functions of a run's data, its
 settled keys (``ReduceKeys``) and parameters, shared by the assistant's run
 types, nbs-cli run summaries and nbs-reduce.
 
-nbs-agents ships ``stats`` and ``xas_edge``. A beamline package adds
+nbs-agents ships ``stats``, ``xas_edge`` and ``peak``. A beamline package adds
 operations, or replaces one of the same name, through the
 ``nbs_agents.reduce_ops`` entry point group: each entry is a ``ReduceOp``
 subclass (or instance), loaded after the built-ins in name order.
@@ -15,11 +15,12 @@ from typing import Any, Optional
 import numpy as np
 
 from .base import ReduceKeys, ReduceOp, _round, dimension_keys, noise_estimate  # noqa: F401
+from .peak import Peak, peak_metrics  # noqa: F401
 from .stats import Stats
 from .xas_edge import BASELINE_KEYS, XasEdge, baseline_metrics, edge_metrics  # noqa: F401
 
 REDUCE_OPS_ENTRY_POINT = "nbs_agents.reduce_ops"
-BUILTIN_OPS = (Stats, XasEdge)
+BUILTIN_OPS = (Stats, XasEdge, Peak)
 
 
 def _instance(entry: Any) -> ReduceOp:

@@ -11,6 +11,7 @@ import legacy_metrics
 from nbs_agents.reduce import ops as reduce_ops_module
 from nbs_agents.reduce.metrics import SummaryContext, is_xas, summarize
 from nbs_agents.reduce.ops import ReduceKeys, ReduceOp, get_op, reduce_ops, run_op
+from nbs_agents.reduce.ops.peak import peak_metrics
 from nbs_agents.reduce.ops.stats import detector_problems
 from nbs_agents import runtypes
 from nbs_agents.runtypes import (
@@ -132,6 +133,75 @@ class OpTests(unittest.TestCase):
             reduce_ops.cache_clear()
 
 
+class PeakTests(unittest.TestCase):
+    def test_a_gaussian(self):
+        x = np.linspace(-1, 1, 41)
+        y = 10 * np.exp(-x ** 2 / (2 * 0.05 ** 2)) + 1
+        out = peak_metrics(x, y)
+        self.assertEqual((out["max"], out["max_at"], out["max_at_edge"], out["flat"]), (11.0, 0.0, False, False))
+        self.assertAlmostEqual(out["fwhm"], 2.3548 * 0.05, delta=0.01)
+        self.assertAlmostEqual(out["centroid"], 0.0, places=6)
+        self.assertEqual(out, peak_metrics(x[::-1], y[::-1]))
+
+    def test_a_mirror_plateau(self):
+        x = np.round(np.arange(-0.5, 0.51, 0.05), 6)
+        y = np.where(np.abs(x) <= 0.1, 100.0, np.maximum(0.0, 100 - 400 * (np.abs(x) - 0.1)))
+        out = peak_metrics(x, y)
+        self.assertEqual(out["plateau"], [-0.1, 0.1])
+        self.assertAlmostEqual(out["fwhm"], 0.45, delta=0.01)
+
+    def test_an_edge_maximum_and_a_flat_signal(self):
+        x = np.arange(10.0)
+        out = peak_metrics(x, x ** 2)
+        self.assertTrue(out["max_at_edge"])
+        self.assertIsNone(out["fwhm"])
+        flat = peak_metrics(x, np.full(10, 3.0))
+        self.assertEqual((flat["flat"], flat["fwhm"], flat["plateau"]), (True, None, None))
+
+    def test_the_op(self):
+        x = np.linspace(0, 4, 9)
+        data = {"m": x, "sc": np.array([0, 1, 2, 5, 9, 5, 2, 1, 0.0]), "i0": np.full(9, 2.0)}
+        out = run_op("peak", data, ReduceKeys(signal="sc", norm="i0", x="m"))
+        self.assertEqual((out["signal"], out["x"], out["max"], out["max_at"]), ("sc", "m", 9.0, 2.0))
+        self.assertEqual(run_op("peak", data, ReduceKeys(signal="sc", norm="i0", x="m"), {"normalize": True})["max"], 4.5)
+        self.assertEqual(run_op("peak", data, ReduceKeys(signal="nope", x="m")), {"warning": "missing axis or signal data"})
+        self.assertEqual(run_op("peak", {"m": x[:2], "sc": x[:2]}, ReduceKeys(signal="sc", x="m"))["warning"],
+                         "too few points for a peak")
+
+
+class RecipeTests(unittest.TestCase):
+    def test_each_type_has_its_recipe(self):
+        ctx = RunContext()
+        cases = {
+            "count": ({"plan_name": "nbs_count"}, ("panels",), "time", "stats"),
+            "scan": ({"plan_name": "nbs_scan", "hints": {"dimensions": [[["m1_pitch"], "primary"]]}}, ("panels",), "axis", "peak"),
+            "fly": ({"plan_name": "fly_max", "maximizer_args": {"max_channel": "sc"},
+                     "hints": {"dimensions": [[["grating"], "primary"]]}}, ("panels",), "axis", "peak"),
+            "grid": ({"plan_name": "nbs_grid_scan", "shape": [3, 4],
+                      "hints": {"dimensions": [[["y"], "primary"], [["x"], "primary"]]}}, ("map",), "axis", "stats"),
+            "xas": (XAS_START, ("normalized", "raw"), "axis", "edge"),
+        }
+        for name, (start, kinds, x, analysis) in cases.items():
+            with self.subTest(name):
+                run_type = classify(start, ctx)
+                self.assertEqual(run_type.name, name)
+                recipe = run_type.plot_recipe()
+                self.assertEqual((recipe.kinds, recipe.x, recipe.analysis), (kinds, x, analysis))
+        self.assertTrue(get_run_type("fly").plot_recipe().mark_max)
+        self.assertEqual(get_run_type("fly").plot_recipe().signals, "max_channel")
+        self.assertEqual(get_run_type("count").plot_recipe().table_points, 5)
+        self.assertTrue(get_run_type("xas").plot_recipe().average)
+        self.assertFalse(get_run_type("count").plot_recipe().average)
+
+    def test_engineering_runs_summarize_as_generic(self):
+        start = {"plan_name": "fly_max", "maximizer_args": {"max_channel": "sc"},
+                 "hints": {"dimensions": [[["grating"], "primary"]]}, "detectors": ["sc", "i0"]}
+        data = {"grating": np.linspace(0, 4, 9), "sc": np.array([0, 1, 2, 5, 9, 5, 2, 1, 0.0]), "i0": np.ones(9)}
+        reduced = reduce_run(start, data, RunContext(signal="i0", norm="i0"))
+        self.assertEqual((reduced.run_type.name, reduced.summary["kind"]), ("fly", "generic"))
+        self.assertEqual((reduced.metrics["peak"]["signal"], reduced.metrics["peak"]["max_at"]), ("sc", 2.0))
+
+
 class FakeStats(ReduceOp):
     name = "stats"
 
@@ -183,14 +253,18 @@ class ClassifyTests(unittest.TestCase):
     def test_builtins(self):
         ctx = RunContext()
         self.assertEqual(classify(XAS_START, ctx).name, "xas")
-        self.assertEqual(classify({"plan_name": "count"}, ctx).name, "generic")
+        self.assertEqual(classify({"plan_name": "count"}, ctx).name, "count")
+        self.assertEqual(classify({"plan_name": "mv", "hints": {"dimensions": [[["a", "b", "c"], "primary"]]}}, ctx).name,
+                         "grid")
+        self.assertEqual(classify({"plan_name": "rel_scan", "motors": ["x"]}, ctx).name, "scan")
+        self.assertEqual(classify({"plan_name": "fly_scan", "motors": ["g"]}, ctx).name, "fly")
         self.assertEqual(classify({"plan_name": "n_xas"}, RunContext(xas_plans={"n_xas": {}})).name, "xas")
 
     def test_plugin_adds_and_replaces(self):
         with self.plugins(("a", "test_runtypes:Xps"), ("b", "test_runtypes:SstXas")):
             self.assertEqual(classify({"scantype": "xps"}, RunContext()).name, "xps")
             self.assertIsInstance(get_run_type("xas"), SstXas)
-            self.assertEqual(list(run_types()), ["generic", "xps", "xas"])
+            self.assertEqual(list(run_types()), ["generic", "count", "scan", "fly", "grid", "xps", "xas"])
 
     def test_plugin_xas_replaces_the_builtin_in_summaries(self):
         reduce_ops.cache_clear()
@@ -203,7 +277,7 @@ class ClassifyTests(unittest.TestCase):
             self.assertEqual(out["kind"], "xas")
             self.assertEqual(out["ref"], "ref")
             self.assertAlmostEqual(out["edge_jump"], 2.0, delta=0.05)
-            self.assertEqual(list(run_types()), ["generic", "xas"])
+            self.assertEqual(list(run_types()), ["generic", "count", "scan", "fly", "grid", "xas"])
 
     def test_tie_goes_to_the_later_type(self):
         with self.plugins(("a", "test_runtypes:AlsoThree")):

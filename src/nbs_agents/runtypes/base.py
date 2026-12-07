@@ -12,6 +12,7 @@ from nbs_agents.reduce.ops import ReduceKeys, dimension_keys, reduce_ops
 from .context import RunContext
 from .facts import Finding, RunFacts
 from .history import RunHistory
+from .plot import GENERIC_RECIPE, PlotRecipe
 
 
 def _fmt(value: Any) -> str:
@@ -89,6 +90,8 @@ class RunType:
         Generic check codes this type switches off.
     defaults : dict
         Settings, under ``[assistant.triage.NAME]``.
+    summary_kind : str
+        ``kind`` in its run summaries; its name when empty.
     """
 
     name: str = ""
@@ -96,6 +99,7 @@ class RunType:
     reduce: tuple[str, ...] = ("stats",)
     suppress: frozenset = frozenset()
     defaults: dict[str, Any] = {}
+    summary_kind: str = ""
 
     def match(self, start: dict[str, Any], ctx: RunContext) -> int:
         """
@@ -136,7 +140,7 @@ class RunType:
         ``detectors``), from the operations' outputs.
         """
         stats = ops.get("stats") or {}
-        out: dict[str, Any] = {"kind": self.name, "points": stats.get("points", 0)}
+        out: dict[str, Any] = {"kind": self.summary_kind or self.name, "points": stats.get("points", 0)}
         if stats.get("axes"):
             out["motors"] = stats["axes"]
         detectors = legacy_summary_detectors(stats)
@@ -147,6 +151,10 @@ class RunType:
     def check(self, facts: RunFacts, history: RunHistory, ctx: RunContext) -> list[Finding]:
         """What is wrong with a run, against the history before it."""
         return []
+
+    def plot_recipe(self) -> PlotRecipe:
+        """How to plot this type's runs (``nbs_agents.runtypes.plot``): the hinted detectors, raw, by default."""
+        return GENERIC_RECIPE
 
     def describe(self, facts: RunFacts, norm: str = "") -> str:
         """
