@@ -14,12 +14,9 @@ import numpy as np
 
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
-from nbs_agents.assistant.agent import (
-    AssistantAgent,
-    Triage,
-    run_facts,
-    run_line,
-)
+from nbs_agents.assistant.harness import Assistant
+from nbs_agents.assistant.harness.intake import Triage, run_facts
+from nbs_agents.runtypes.base import run_line
 from nbs_agents.assistant.workdir import prepare_workdir
 from nbs_agents.catalog import ZMQRun
 from nbs_agents.cli.config import AssistantConfig
@@ -189,7 +186,7 @@ class AssistantAgentTests(unittest.TestCase):
         self.beamline.manager.status.return_value = {"manager_state": "executing_queue"}
         self.launcher = FakeLauncher()
         config = AssistantConfig(enabled=True, workdir=tempfile.mkdtemp(), **cfg)
-        agent = AssistantAgent(config, self.beamline, None, self.log, launcher=self.launcher,
+        agent = Assistant(config, self.beamline, None, self.log, launcher=self.launcher,
                                signal="sc", norm="i0", clock=self.clock)
         agent.open_log()
         self.uid = assistant_uid(self.clock.t)

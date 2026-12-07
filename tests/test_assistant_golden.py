@@ -17,7 +17,7 @@ from unittest.mock import MagicMock, patch
 
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
-from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.attachments import AttachmentStore
 from nbs_agents.cli.config import AssistantConfig, CliConfig, read_roles
 from nbs_agents.cli.core import Beamline
@@ -95,7 +95,7 @@ class GoldenCase(unittest.TestCase):
         # One launcher; each role's view of its calls
         self.fake = Launcher()
         self.launchers = role_views(self.fake, resolved, chat)
-        self.agent = AssistantAgent(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
+        self.agent = Assistant(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
                                     launcher=self.fake)
         self.agent.open_log()
         self.normalize = Normalizer(self.workdir, self.fake.folder)

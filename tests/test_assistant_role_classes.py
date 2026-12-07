@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog
 from nbs_agents.assistant import roles as roles_module
-from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.roles import role_class, role_classes
 from nbs_agents.assistant.roles.base import Accepted, Role
 from nbs_agents.assistant.roles.manager import DigestManager, Summarizer
@@ -66,7 +66,7 @@ class RoleCase(unittest.TestCase):
                                  roles=read_roles(roles))
         self.fake = FakeLauncher()
         self.launchers = role_views(self.fake, config.resolved_roles())
-        self.agent = AssistantAgent(config, beamline, None, self.log, clock=self.clock,
+        self.agent = Assistant(config, beamline, None, self.log, clock=self.clock,
                                     launcher=self.fake)
         self.agent.open_log()
         return self.agent

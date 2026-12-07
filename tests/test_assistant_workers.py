@@ -13,9 +13,10 @@ from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.agents.external import ExternalAgent
 from nbs_agents.catalog import ZMQRun
-from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.attachments import AttachmentStore
-from nbs_agents.assistant.workers import cache_key, health_tile, key_args, status_signature, weak_signals
+from nbs_agents.assistant.roles.health import health_tile, status_signature
+from nbs_agents.assistant.roles.plotter import cache_key, key_args, weak_signals
 from nbs_agents.cli.config import AssistantConfig, read_roles
 from nbs_agents.tiles import TileStore
 
@@ -114,7 +115,7 @@ class WorkerTestCase(unittest.TestCase):
         self.workdir = tempfile.mkdtemp()
         config = AssistantConfig(enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus",
                                  roles=read_roles(ROLES), reduce_wait_s=0)
-        self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0",
+        self.agent = Assistant(config, self.beamline, None, self.log, signal="sc", norm="i0",
                                     clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.plotter = self.agent.roles["plotter"].impl

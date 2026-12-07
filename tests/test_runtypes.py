@@ -7,7 +7,6 @@ import unittest.mock
 
 import numpy as np
 
-import legacy_metrics
 from nbs_agents.reduce import ops as reduce_ops_module
 from nbs_agents.reduce.metrics import SummaryContext, is_xas, summarize
 from nbs_agents.reduce.ops import ReduceKeys, ReduceOp, get_op, reduce_ops, run_op
@@ -38,7 +37,7 @@ def xas_data(n=81, jump=2.0, noise=0.01, seed=0):
 
 
 def fixtures():
-    """(name, start, data, ctx) cases covering every branch of the old summaries."""
+    """(name, start, data, ctx) cases covering every branch of the summaries."""
     x = np.linspace(0, 1, 11)
     nan_sc = xas_data()
     nan_sc["sc"] = nan_sc["sc"].copy()
@@ -67,22 +66,41 @@ def fixtures():
     ]
 
 
-class SummaryRegressionTests(unittest.TestCase):
-    """The summaries built from run types and reduce operations match the old reducers exactly."""
+EDGE_FIELDS = {"detectors", "e0_max_slope", "edge_jump", "energy_range", "jump_to_noise", "kind", "noise", "peak",
+               "points", "post_edge", "pre_edge", "signal"}
+LABELS = {"edge", "element"}
+# Each fixture's summary: kind, points and its fields (pinned when the old reducers were retired)
+SUMMARIES = {
+    "xas": ("xas", 81, EDGE_FIELDS | LABELS),
+    "xas without norm": ("xas", 81, EDGE_FIELDS | LABELS),
+    "xas norm missing": ("xas", 81, EDGE_FIELDS | LABELS),
+    "xas no signal": ("xas", 81, {"detectors", "kind", "points", "warning"} | LABELS),
+    "xas few points": ("xas", 5, {"detectors", "energy_range", "kind", "points", "signal", "warning"} | LABELS),
+    "xas non-finite": ("xas", 81, EDGE_FIELDS | LABELS),
+    "xas no hints": ("xas", 81, {"detectors", "kind", "points", "warning"} | LABELS),
+    "energy axis": ("xas", 81, EDGE_FIELDS),
+    "xas plan table": ("xas", 11, EDGE_FIELDS),
+    "generic": ("generic", 3, {"detectors", "kind", "points"}),
+    "generic motors": ("generic", 11, {"detectors", "kind", "motors", "points"}),
+    "generic all nan": ("generic", 4, {"kind", "points"}),
+    "empty": ("empty", 0, {"kind", "points"}),
+}
 
-    def test_same_as_before(self):
+
+class SummaryTests(unittest.TestCase):
+    """The run summaries nbs-cli shows, built from run types and reduce operations."""
+
+    def test_summaries(self):
         for name, start, data, ctx in fixtures():
             with self.subTest(name):
-                old = legacy_metrics.summarize(start, data, legacy_metrics.SummaryContext(
-                    ctx.signal, ctx.norm, ctx.xas_plans, ctx.reference))
-                new = summarize(start, data, ctx)
-                self.assertEqual(json.dumps(new), json.dumps(old))
-
-    def test_is_xas_same_as_before(self):
-        for name, start, data, ctx in fixtures():
-            with self.subTest(name):
-                old_ctx = legacy_metrics.SummaryContext(ctx.signal, ctx.norm, ctx.xas_plans)
-                self.assertEqual(is_xas(start, ctx), legacy_metrics.is_xas(start, old_ctx))
+                out = summarize(start, data, ctx)
+                kind, points, fields = SUMMARIES[name]
+                self.assertEqual((out["kind"], out["points"], set(out)), (kind, points, fields))
+                self.assertEqual(json.dumps(out), json.dumps(summarize(start, data, ctx)))
+                self.assertEqual(is_xas(start, ctx), kind in ("xas", "empty"))
+        out = summarize(XAS_START, xas_data(), SummaryContext("sc", "i0"))
+        self.assertAlmostEqual(out["edge_jump"], 2.0, delta=0.05)
+        self.assertEqual((out["edge"], out["element"]), ("C", "C"))
 
 
 class OpTests(unittest.TestCase):

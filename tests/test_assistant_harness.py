@@ -9,7 +9,6 @@ from unittest.mock import MagicMock
 
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog
-from nbs_agents.assistant.agent import AssistantAgent
 from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.harness.guard import guarded
 from nbs_agents.cli.config import AssistantConfig
@@ -37,8 +36,7 @@ class HarnessCase(unittest.TestCase):
 
 
 class LockRuleTests(HarnessCase):
-    def test_shim_names(self):
-        self.assertIs(AssistantAgent, Assistant)
+    def test_the_assistant_is_no_agent(self):
         self.assertNotIsInstance(self.agent, __import__("nbs_agents.agents.base", fromlist=["BaseAgent"]).BaseAgent)
 
     def test_work_handed_to_after_runs_once_the_lock_is_released_in_order(self):

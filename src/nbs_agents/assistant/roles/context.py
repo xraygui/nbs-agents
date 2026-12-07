@@ -24,9 +24,9 @@ class RoleContext:
 
     Parameters
     ----------
-    agent : AssistantAgent
+    agent : Assistant
         The harness. Roles never reach it except through this context.
-    state : RoleState
+    state : RoleSlot
         The harness's bookkeeping for the role.
     """
 
@@ -120,7 +120,7 @@ class RoleContext:
         return state.call is not None or any(pending_kind is None or e.kind == pending_kind for e in state.pending)
 
     def quiet_since(self, kind: str) -> float:
-        """When the hourly timer of the role that takes ``kind`` last restarted (``AssistantAgent.quiet_since``)."""
+        """When the hourly timer of the role that takes ``kind`` last restarted (``Assistant.quiet_since``)."""
         return self._agent.quiet_since(self._agent.role_for(kind))
 
     def mark_checkin(self, kind: str = "checkin") -> None:

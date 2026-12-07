@@ -10,7 +10,7 @@ the read-only beamline assistant if ``[assistant] enabled = true``.
 import dataclasses
 import logging
 
-from .harness import Assistant as AssistantAgent
+from .harness import Assistant
 from nbs_agents.catalog import ZMQCatalog
 from ..cli.config import AssistantConfig, CliConfig
 from ..cli.core import Beamline
@@ -70,7 +70,7 @@ def plugin(runtime) -> list:
     return observers
 
 
-def start_assistant(config: CliConfig, catalog: ZMQCatalog, agent_log) -> "AssistantAgent | None":
+def start_assistant(config: CliConfig, catalog: ZMQCatalog, agent_log) -> "Assistant | None":
     """
     Start the read-only beamline assistant if ``[assistant] enabled = true``.
 
@@ -88,7 +88,7 @@ def start_assistant(config: CliConfig, catalog: ZMQCatalog, agent_log) -> "Assis
 
     Returns
     -------
-    AssistantAgent or None
+    Assistant or None
         The running assistant.
     """
     try:
@@ -110,7 +110,7 @@ def start_assistant(config: CliConfig, catalog: ZMQCatalog, agent_log) -> "Assis
     # One launcher: each call runs in its role's working folder
     launcher = ClaudeLauncher(settings.command, settings.workdir, settings.log_dir) if (settings.command or "").strip() else None
     beamline = Beamline(dataclasses.replace(config, role="assistant"))
-    assistant = AssistantAgent(
+    assistant = Assistant(
         settings, beamline, catalog, agent_log, launcher=launcher,
         signal=config.signal, norm=config.norm, reference=config.reference,
     )

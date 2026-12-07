@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.agents.external import ExternalAgent
-from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.claude_runner import start_assistant
 from nbs_agents.cli.config import AssistantConfig, CliConfig, RoleConfig, check_cli_role, read_roles
 from nbs_agents.cli.core import Beamline, CliError, parse_since
@@ -141,7 +141,7 @@ class RoutingTests(unittest.TestCase):
             enabled=True, workdir=workdir, model="sonnet", alert_model="opus",
             roles=read_roles(ROLES),
         )
-        self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0",
+        self.agent = Assistant(config, self.beamline, None, self.log, signal="sc", norm="i0",
                                     clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.main = assistant_uid(self.clock.t)
@@ -199,7 +199,7 @@ class RoutingTests(unittest.TestCase):
         roles = {"manager": {"mode": "chat", "triggers": ["checkin"]}}
         config = AssistantConfig(enabled=True, workdir=tempfile.mkdtemp(), roles=read_roles(roles))
         launcher = FakeLauncher()
-        agent = AssistantAgent(config, self.beamline, None, self.log, clock=self.clock, launcher=launcher)
+        agent = Assistant(config, self.beamline, None, self.log, clock=self.clock, launcher=launcher)
         agent.open_log()
         agent.on_run_stop(xas_run("bad", 3, status="fail"))
         self.assertEqual(launcher.calls, [])
@@ -265,7 +265,7 @@ class DriverActiveTests(unittest.TestCase):
         self.beamline.beam.return_value = {"expected": True}
         self.beamline.state.return_value = {}
         config = AssistantConfig(enabled=True, workdir=tempfile.mkdtemp())
-        self.agent = AssistantAgent(config, self.beamline, None, self.log, signal="sc", norm="i0", clock=self.clock)
+        self.agent = Assistant(config, self.beamline, None, self.log, signal="sc", norm="i0", clock=self.clock)
         self.agent.open_log()
 
     def driver(self, uid="d1"):

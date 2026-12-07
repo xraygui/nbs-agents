@@ -4,7 +4,7 @@ import dataclasses
 import os
 import unittest
 
-from nbs_agents.assistant.agent import Triage, run_facts
+from nbs_agents.assistant.harness.intake import Triage, run_facts
 from nbs_agents.cli.config import AssistantConfig, TriageConfig
 from nbs_agents.runtypes import RunContext, RunFacts, RunHistory, check_run, get_run_type, reduce_run
 from test_assistant_agent import xas_run

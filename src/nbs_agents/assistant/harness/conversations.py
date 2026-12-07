@@ -36,7 +36,7 @@ class Conversations:
 
     Parameters
     ----------
-    agent : AssistantAgent
+    agent : Assistant
         The harness: its thread store, chat role, call runner, settings and clock.
     """
 

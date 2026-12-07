@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
-from nbs_agents.assistant.agent import AssistantAgent
+from nbs_agents.assistant.harness import Assistant
 from nbs_agents.assistant.harness.calls import Calls, call_args
 from nbs_agents.assistant.types import CallSpec, SessionSpec
 from nbs_agents.cli.config import AssistantConfig
@@ -118,7 +118,7 @@ class AgentCase(unittest.TestCase):
         self.workdir = tempfile.mkdtemp()
         self.config = AssistantConfig(enabled=True, workdir=self.workdir, model="sonnet", alert_model="opus")
         self.launcher = FailingLauncher()
-        self.agent = AssistantAgent(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
+        self.agent = Assistant(self.config, beamline, None, self.log, signal="sc", norm="i0", clock=self.clock,
                                     launcher=self.launcher)
         self.agent.open_log()
         self.main = assistant_uid(self.clock.t)

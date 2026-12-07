@@ -12,7 +12,8 @@ from unittest.mock import MagicMock, patch
 from fakes import FakeRedis
 from nbs_agents.agentlog import AgentLog, assistant_uid
 from nbs_agents.agents.external import ExternalAgent
-from nbs_agents.assistant.agent import AssistantAgent, entry_line
+from nbs_agents.assistant.harness import Assistant
+from nbs_agents.assistant.roles.manager import entry_line
 from nbs_agents.cli.config import AssistantConfig, CliConfig, read_roles
 from nbs_agents.cli.core import Beamline, CliError
 from nbs_agents.cli.main import build_parser, run_command
@@ -98,7 +99,7 @@ class ManagerCase(unittest.TestCase):
         self.fake = Launcher()
         self.launchers = role_views(self.fake, self.config.resolved_roles())
         self.launcher = self.launchers["manager"]
-        self.agent = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
+        self.agent = Assistant(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
                                     clock=self.clock, launcher=self.fake)
         self.agent.open_log()
         self.main = assistant_uid(self.clock.t)
@@ -208,7 +209,7 @@ class DigestTests(ManagerCase):
         config = AssistantConfig(enabled=True, workdir=tempfile.mkdtemp(),
                                  roles=read_roles({"manager": {"mode": "chat", "triggers": ["group_end"]}}))
         launcher = Launcher()
-        agent = AssistantAgent(config, self.beamline, None, self.log, clock=self.clock, launcher=launcher)
+        agent = Assistant(config, self.beamline, None, self.log, clock=self.clock, launcher=launcher)
         agent.open_log()
         agent.on_agent_opened(driver())
         agent.on_run_stop(driver_run("r1", 1, sample="U6"))
@@ -246,7 +247,7 @@ class ManagerSlotTests(ManagerCase):
         self.agent.on_agent_closed(driver("d2"))
         self.launcher.finish(1)
         # A new runner on the same records
-        again = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
+        again = Assistant(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
                                clock=self.clock, launcher=Launcher())
         digests = again.chat.managers["driver"]
         digests.load()
@@ -258,7 +259,7 @@ class ManagerSlotTests(ManagerCase):
         self.agent.on_agent_opened(driver("d1"))
         self.agent.on_run_stop(driver_run("r1", 1, sample="U6"))
         self.agent.on_run_stop(driver_run("r2", 2, sample="U7"))
-        again = AssistantAgent(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
+        again = Assistant(self.config, self.beamline, None, self.log, signal="sc", norm="i0",
                                clock=self.clock, launcher=Launcher())
         digests = again.chat.managers["driver"]
         digests.load()
