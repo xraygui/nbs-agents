@@ -9,7 +9,7 @@ import numpy as np
 
 from .config import ReduceConfig
 from .keys import NORM_PROBLEMS, signal_check
-from .ops import _round, baseline_metrics, edge_metrics
+from .ops import ReduceKeys, _round, baseline_metrics, edge_metrics, get_op
 from .runs import ReduceError, Run
 
 # Fraction of the points in the pre-edge line and the post-edge level of a normalized spectrum
@@ -87,7 +87,64 @@ def _sorted(spec: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     return spec["x"][order], spec["y"][order]
 
 
-def summary(run: Run, keys: dict[str, Any], config: ReduceConfig) -> dict[str, Any]:
+def summary(run: Run, keys: dict[str, Any], config: ReduceConfig, analysis: str = "edge") -> dict[str, Any]:
+    """
+    A run's summary: for a spectrum (``analysis = "edge"``) the edge and
+    baseline metrics of each signal with surprise flags (``edge_summary``);
+    otherwise each signal's check and, for ``peak``, its peak along the axis
+    (``signal_summary``).
+    """
+    if analysis == "edge":
+        return edge_summary(run, keys, config)
+    return signal_summary(run, keys, config, peak=analysis == "peak")
+
+
+def signal_summary(run: Run, keys: dict[str, Any], config: ReduceConfig, peak: bool = False) -> dict[str, Any]:
+    """
+    Each signal's check (range, mean, spread, problems) and, with ``peak``,
+    where it is largest along the axis (the ``peak`` reduce op). It makes no
+    surprise flags: those are a spectrum's. Staged-baseline camera problems
+    are flagged as for any run.
+
+    Parameters
+    ----------
+    run : Run
+        The run.
+    keys : dict
+        Settled keys.
+    config : ReduceConfig
+        Thresholds.
+    peak : bool, optional
+        Also find each signal's peak (needs an axis).
+
+    Returns
+    -------
+    dict
+        ``signals``: per signal ``check``, ``points``, ``std`` and with
+        ``peak`` the ``peak`` metrics; ``norm`` (its check) when there is one;
+        ``flags``: staged-baseline problems only.
+    """
+    out: dict[str, Any] = {"signals": {}, "flags": []}
+    x = run.array(keys["x"]) if keys.get("x") else None
+    for signal in keys["signal"]:
+        values = run.array(signal)
+        finite = values[np.isfinite(values)]
+        entry: dict[str, Any] = {"check": signal_check(values, config), "points": int(values.size),
+                                 "std": _round(float(np.std(finite))) if finite.size else None}
+        if peak:
+            if x is None:
+                entry["peak"] = {"warning": "no scan axis"}
+            else:
+                entry["peak"] = get_op("peak")({keys["x"]: x, signal: values},
+                                               ReduceKeys(signal=signal, x=keys["x"]), {})
+        out["signals"][signal] = entry
+    if keys.get("norm"):
+        out["norm"] = {"key": keys["norm"], "check": signal_check(run.array(keys["norm"]), config)}
+    out["flags"] += [f"staged_baseline: {p}" for p in run.staged_baseline_problems()]
+    return out
+
+
+def edge_summary(run: Run, keys: dict[str, Any], config: ReduceConfig) -> dict[str, Any]:
     """
     Edge and baseline metrics of each signal, with surprise flags.
 

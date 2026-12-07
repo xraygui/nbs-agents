@@ -320,6 +320,88 @@ def resolve_keys(
     }
 
 
+# Camera statistics worth plotting: how much light, and where
+CAMERA_STATS = ("_total", "_centroid_x", "_centroid_y")
+
+
+def is_camera_stat(key: str) -> bool:
+    """A camera statistics key (``fs1_cam_stats1_sigma_x`` and the like)."""
+    device, sep, _ = key.partition("_stats")
+    return bool(sep) and "cam" in device
+
+
+def numeric_1d(run: Run, key: str) -> bool:
+    """Whether a key is one number per point (images and strings are not)."""
+    values = run.data.get(key)
+    return values is not None and np.asarray(values).ndim == 1 and np.issubdtype(np.asarray(values).dtype, np.number)
+
+
+def generic_keys(run: Run, policy: str = "hinted", reference: str = "", x: str = "axis") -> dict[str, Any]:
+    """
+    Keys for a run that is not a spectrum, settled without rules or a model:
+    no normalization, and as signals
+
+    - ``max_channel``: the channel its maximizer looked at
+      (``maximizer_args.max_channel``), else as ``hinted``;
+    - ``hinted``: every hinted detector that is one number per point, less
+      setpoints, the axes and the energy reference; of camera statistics only
+      the total and centroids;
+    - else every such detector the run has, else every such key.
+
+    Parameters
+    ----------
+    run : Run
+        The run.
+    policy : str, optional
+        ``hinted`` or ``max_channel`` (``nbs_agents.runtypes.plot``).
+    reference : str, optional
+        The energy-reference key, never a signal.
+    x : str, optional
+        ``axis`` (the scan axis, else the point number), ``time`` (seconds
+        since the first event) or ``point``.
+
+    Returns
+    -------
+    dict
+        ``signal`` (list), ``norm`` (None), ``x`` and ``reasons``; ``signal``
+        is empty only for a run with no number at all.
+    """
+    reasons: dict[str, str] = {"norm": "none: not a spectrum"}
+    axes = set(run.dimensions)
+    skip = {reference} | set(recorded_roles(run).get("reference", [])) | axes
+
+    def usable(key: str) -> bool:
+        if key in skip or key.endswith("_setpoint") or not numeric_1d(run, key):
+            return False
+        return not is_camera_stat(key) or key.endswith(CAMERA_STATS)
+
+    signal: list[str] = []
+    if policy == "max_channel":
+        channels = (run.start.get("maximizer_args") or {}).get("max_channel") or []
+        channels = [channels] if isinstance(channels, str) else list(channels)
+        signal = [k for k in channels if k in run.data and numeric_1d(run, k)]
+        if signal:
+            reasons["signal"] = "the maximizer's channel (maximizer_args.max_channel)"
+    if not signal:
+        signal = [k for k in run.hinted if usable(k)]
+        if signal:
+            reasons["signal"] = "every hinted detector (one number per point)"
+    if not signal:
+        signal = [k for k in sorted(run.data) if run.role(k) == "detector" and usable(k)]
+        if signal:
+            reasons["signal"] = "every detector (nothing hinted)"
+    if not signal:
+        signal = [k for k in sorted(run.data) if usable(k)]
+        reasons["signal"] = "every number the run has" if signal else "the run has no numbers to plot"
+    if x == "time" and run.times is not None and run.times.size > 1:
+        x_key, reasons["x"] = "time", "seconds since the first point"
+    elif x != "point" and run.dimensions:
+        x_key, reasons["x"] = run.dimensions[0], "the plan's scan axis (hints dimensions)"
+    else:
+        x_key, reasons["x"] = None, "no scan axis: point number"
+    return {"signal": signal, "norm": None, "x": x_key, "reasons": reasons}
+
+
 def recorded_roles(run: Run) -> dict[str, list[str]]:
     """
     Detector roles the run recorded in its start document's ``plot_hints``

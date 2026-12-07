@@ -22,6 +22,10 @@ STAGED_STREAMS = ("staged_baseline", "staged_baseline_end")
 STAGED_STATUS = "staged_baseline_status"
 
 
+# The x axis of a count: seconds since its first event
+TIME_KEY = "time"
+
+
 class ReduceError(RuntimeError):
     """A problem nbs-reduce reports as ``{"error": ...}``."""
 
@@ -138,13 +142,29 @@ class Run:
         return self._run["primary"]
 
     @cached_property
+    def _dataset(self):
+        return None if self._primary is None else self._primary.read()
+
+    @cached_property
     def data(self) -> dict[str, np.ndarray]:
         """Primary-stream arrays keyed by data key; empty without a primary stream."""
-        if self._primary is None:
+        ds = self._dataset
+        if ds is None:
             return {}
-        ds = self._primary.read()
         keys = set(self.data_keys) or set(ds.data_vars)
         return {k: np.asarray(ds[k].values) for k in ds.data_vars if k in keys}
+
+    @cached_property
+    def times(self) -> Optional[np.ndarray]:
+        """Seconds since the first event, per primary event; None when the stream has no times."""
+        ds = self._dataset
+        if ds is None or "time" not in ds:
+            return None
+        values = np.asarray(ds["time"].values)
+        if np.issubdtype(values.dtype, np.datetime64):
+            values = values.astype("datetime64[ns]").astype("int64") / 1e9
+        values = values.astype(float)
+        return values - values[0] if values.size else values
 
     @cached_property
     def _descriptor(self) -> dict[str, Any]:
@@ -261,6 +281,8 @@ class Run:
         ReduceError
             If the run has no such key, or it is not 1-D numbers.
         """
+        if key == TIME_KEY and key not in self.data and self.times is not None:
+            return self.times
         if key not in self.data:
             have = ", ".join(sorted(self.data)) or "none"
             raise ReduceError(f"{self.label()} has no data key {key!r} (it has {have}); see nbs-reduce keys")

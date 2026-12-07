@@ -23,9 +23,11 @@ from typing import Any, Optional
 import numpy as np
 
 from nbs_agents.paths import BeamlineError, add_beamline_argument, use_beamline
+from nbs_agents.runtypes.plot import ANALYSES
+
 from .analysis import compare, spectrum, summary, table
 from .config import ReduceConfig
-from .keys import Ambiguous, describe_keys, key_warnings, resolve_keys
+from .keys import Ambiguous, describe_keys, generic_keys, key_warnings, matching_rule, resolve_keys
 from .ops import ReduceKeys, get_op, reduce_ops
 from .plot import KINDS, MISMATCH_RMS, plot
 from .runs import ReduceError, Run, find_run
@@ -121,9 +123,45 @@ class Reducer:
         except LookupError as exc:
             raise ReduceError(f"{exc} in catalog {catalog}") from exc
 
+    def recipe_for(self, run: Run, args: argparse.Namespace) -> tuple[str, Any]:
+        """
+        The run's type and its plot recipe: ``--type`` if given, else the
+        type its start document fits (without the beamline's plan tables,
+        which nbs-reduce does not read: an XAS run is known by its scantype
+        or energy axis).
+        """
+        from nbs_agents.runtypes import RunContext, classify, get_run_type
+
+        name = getattr(args, "type", None)
+        run_type = get_run_type(name) if name else classify(run.start, RunContext(reference=self.cli_config.reference))
+        return run_type.name, run_type.plot_recipe()
+
     def keys_for(self, run: Run, args: argparse.Namespace) -> dict[str, Any]:
-        """Settle the keys for a run from the command line and the rules (``resolve_keys``)."""
+        """
+        Settle the keys for a run: for a spectrum (the ``keys`` recipe) from
+        the command line and the rules (``resolve_keys``); for anything else
+        from the command line or a ``[reduce.defaults]`` rule, else its hinted
+        detectors, raw (``generic_keys``), never ambiguous.
+        """
         c = self.cli_config
+        run_type, recipe = self.recipe_for(run, args)
+        signal = split_keys(args.signal)
+        rule, rule_text = matching_rule(run, self.config)
+        if recipe.signals != "keys" and not (rule and rule["signal"] and not signal):
+            keys = generic_keys(run, recipe.signals, reference=c.reference, x=recipe.x)
+            if signal:
+                for key in signal:
+                    run.array(key)  # raises with the keys it has
+                keys["signal"], keys["reasons"]["signal"] = signal, "given"
+            if args.norm and args.norm != "none":
+                run.array(args.norm)
+                keys["norm"], keys["reasons"]["norm"] = args.norm, "given"
+            if args.x:
+                run.array(args.x)
+                keys["x"], keys["reasons"]["x"] = args.x, "given"
+            keys["type"] = run_type
+            keys["warnings"] = key_warnings(run, keys, self.config) if keys["signal"] else ["the run has no numbers to plot"]
+            return keys
         keys = resolve_keys(
             run, self.config, signal=split_keys(args.signal), norm=args.norm,
             beamline_signal=c.signal, beamline_norm=c.norm, reference=c.reference, devices=self.devices,
@@ -136,6 +174,7 @@ class Reducer:
             keys["reasons"]["x"] = "the plan's scan axis (hints dimensions)"
         else:
             keys["reasons"]["x"] = "no scan axis in the hints: point number"
+        keys["type"] = run_type
         keys["warnings"] = key_warnings(run, keys, self.config)
         return keys
 
@@ -167,6 +206,8 @@ def cwd_path(name: str, flag: str) -> Path:
 
 def _keys_out(keys: dict[str, Any]) -> dict[str, Any]:
     out = {k: keys[k] for k in ("signal", "norm", "x", "reasons")}
+    if keys.get("type"):
+        out["type"] = keys["type"]
     if keys.get("warnings"):
         out["warnings"] = keys["warnings"]
     return out
@@ -195,7 +236,9 @@ def cmd_keys(r: Reducer, args) -> dict[str, Any]:
 def cmd_summary(r: Reducer, args) -> dict[str, Any]:
     run = r.run(args.run, args.catalog)
     keys = r.keys_for(run, args)
-    return {"run": run.ident(), "keys": _keys_out(keys), **summary(run, keys, r.config)}
+    analysis = args.analysis or r.recipe_for(run, args)[1].analysis
+    return {"run": run.ident(), "keys": _keys_out(keys), "analysis": analysis,
+            **summary(run, keys, r.config, analysis=analysis)}
 
 
 def parse_params(values: Optional[list[str]]) -> dict[str, Any]:
@@ -293,7 +336,8 @@ def cmd_plot(r: Reducer, args) -> dict[str, Any]:
     for ref in args.runs:
         run = r.run(ref, args.catalog)
         entries.append((run, r.keys_for(run, args)))
-    result = plot(entries, str(path), kind=args.kind, title=args.title, average=args.average, mismatch=args.mismatch)
+    result = plot(entries, str(path), kind=args.kind, title=args.title, average=args.average, mismatch=args.mismatch,
+                  mark_max=args.mark_max)
     out = {"file": str(path), "caption": result["caption"],
            "runs": [{**run.ident(), "keys": _keys_out(keys)} for run, keys in entries]}
     for key in ("repeats", "mismatch"):
@@ -333,7 +377,10 @@ def build_parser() -> argparse.ArgumentParser:
     chosen.add_argument("--signal", action="append", metavar="KEY",
                         help="signal key(s); repeat or comma-separate (default: the rules, see `keys`)")
     chosen.add_argument("--norm", metavar="KEY", help="normalization key, or none (default: the rules)")
-    chosen.add_argument("--x", metavar="KEY", help="axis key (default: the plan's scan axis)")
+    chosen.add_argument("--x", metavar="KEY", help="axis key, or time (default: the plan's scan axis; a count's time)")
+    chosen.add_argument("--type", metavar="RUNTYPE",
+                        help="run type whose keys and plot recipe to use: xas, count, scan, fly, grid, generic or a "
+                             "beamline's (default: the type the run fits)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("keys", parents=[common],
@@ -341,8 +388,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run", help=RUN_HELP)
 
     p = sub.add_parser("summary", parents=[common, chosen],
-                       help="edge jump, e0, noise, jump to noise, baseline shape and surprise flags")
+                       help="a spectrum's edge jump, e0, noise, jump to noise, baseline shape and surprise flags; "
+                            "a scan's peaks; any run's signal checks")
     p.add_argument("run", help=RUN_HELP)
+    p.add_argument("--analysis", choices=ANALYSES,
+                   help="edge (spectra: edge metrics and surprise flags), peak (each signal's peak along the axis) "
+                        "or stats (signal checks only); default: the run type's")
 
     p = sub.add_parser("op", parents=[common, chosen],
                        help="one reduce operation by name, as the assistant's triage runs it, per signal; "
@@ -367,7 +418,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("runs", nargs="+", metavar="RUN", help=RUN_HELP + "; ref:ID for a reference scan")
     p.add_argument("-o", "--output", required=True, metavar="FILE.png", help="relative, inside the current folder")
     p.add_argument("--kind", choices=KINDS, default="ratio",
-                   help="ratio (signal/norm), normalized (edge step) or raw (signal and norm apart)")
+                   help="ratio (signal/norm), normalized (edge step), raw (signal and norm apart), panels (each "
+                        "signal raw in its own panel), map (a 2-D grid scan's heatmap per signal) or bars (each "
+                        "signal's mean, for a count)")
+    p.add_argument("--mark-max", action="store_true", help="mark each signal's maximum (panels)")
     p.add_argument("--title", default="")
     p.add_argument("--average", action="store_true",
                    help="also draw the runs' average, and report each run's distance from their median (repeats)")
