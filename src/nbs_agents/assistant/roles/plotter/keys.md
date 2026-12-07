@@ -1,0 +1,4 @@
+The runner plots every run itself with nbs-reduce; it called you because it could not settle the keys for these runs. For each:
+1. Run `nbs-reduce keys RUN` and choose the signal(s) and normalization from what each key is and its signal check. Never pick a key with no signal; if no key shows the edge, say so.
+2. Plot with `nbs-reduce plot RUN --signal K --norm K --kind normalized -o plots/NAME.png`, store it with `nbs-cli attach plots/NAME.png --alt "..." --run RUN`, and post your tile with `nbs-cli post --tile --severity info --figure att:ID --file notebook/tile.md`: the keys and why.
+3. Write your choice as JSON, `{"signal": ["K"], "norm": "K" or null, "why": "..."}`, to the file named for that run below. The runner then uses those keys for the next runs of the same plan and detectors without calling you.

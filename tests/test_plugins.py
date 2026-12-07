@@ -123,3 +123,136 @@ def test_bool_settings_from_the_environment(monkeypatch):
     for text, value in (("false", False), ("0", False), ("yes", True), ("On", True)):
         monkeypatch.setenv("NBS_ENABLED", text)
         assert PackageConfig.load().enabled is value
+
+
+def test_config_defaults_sit_under_the_file_and_environment(monkeypatch):
+    import importlib.metadata
+
+    from nbs_agents.cli.config import AssistantConfig, CliConfig
+    from nbs_agents.paths import paths
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        "nbs_agents.config_defaults": [("bl", "plugin_targets:DEFAULTS")],
+    }))
+    config = CliConfig.load()
+    assert (config.signal, config.baseline_keys, config.norm) == ("sc", ["ring_current"], "")
+    assert AssistantConfig.load().model == "haiku"
+    config.baseline_keys.append("x")
+    assert CliConfig.load().baseline_keys == ["ring_current"]  # each load gets its own copy
+    paths().config_file.parent.mkdir(parents=True, exist_ok=True)
+    paths().config_file.write_text('[nbs_cli]\nsignal = "pfy"\n[assistant]\nmodel = "opus"\n')
+    monkeypatch.setenv("NBS_BASELINE_KEYS", "es_pressure")
+    config = CliConfig.load()
+    assert (config.signal, config.baseline_keys) == ("pfy", ["es_pressure"])
+    assert AssistantConfig.load().model == "opus"
+    assert AgentsConfig.load().qs_addr  # tables of other classes are ignored
+
+
+def test_sample_layout_comes_from_a_plugin(monkeypatch):
+    import importlib.metadata
+
+    from nbs_agents.cli.core import CliError, sample_layout
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({}))
+    with pytest.raises(CliError, match="no sample layout"):
+        sample_layout({})
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        "nbs_agents.sample_layout": [("bl", "plugin_targets:layout")],
+    }))
+    assert sample_layout({"s1": {}}) == {"n": 1}
+
+
+def test_skills_get_beamline_addenda(monkeypatch, tmp_path):
+    import importlib.metadata
+
+    from nbs_agents.assistant import resources
+
+    generic = (resources.SKILLS_DIR / "beamline-steering" / "SKILL.md").read_text()
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({}))
+    assert resources.skill_text("beamline-steering") == generic
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        resources.SKILL_ADDENDA_ENTRY_POINT: [("bl", "plugin_targets:ADDENDA")],
+    }))
+    text = resources.skill_text("beamline-steering")
+    assert text.startswith(generic.rstrip()) and text.endswith("Use the red button.\n")
+    assert resources.skill_text("beamline-knowledge").startswith("---\nname: beamline-knowledge")
+
+    # An old symlink to the skill folder is replaced by the combined file
+    old = tmp_path / ".claude" / "skills" / "beamline-steering"
+    old.parent.mkdir(parents=True)
+    old.symlink_to(resources.SKILLS_DIR / "beamline-steering")
+    folder = resources.install_skill("beamline-steering", str(tmp_path))
+    assert not folder.is_symlink() and (folder / "SKILL.md").read_text() == text
+    assert resources.write_prompt("beamline-steering", str(tmp_path)).read_text() == text
+    assert (resources.SKILLS_DIR / "beamline-steering" / "SKILL.md").read_text() == generic
+
+
+def test_code_paths_cover_this_environment():
+    import sys
+    from pathlib import Path
+
+    from nbs_agents.assistant import resources
+
+    found = resources.code_paths()
+    assert any(Path(sys.prefix).resolve().is_relative_to(p) for p in found)
+    assert any(resources.HERE.is_relative_to(p) for p in found)
+
+
+def test_packages_add_their_own_settings(monkeypatch):
+    import importlib.metadata
+
+    from nbs_agents.cli.config import CliConfig
+    from nbs_agents.paths import paths
+
+    paths().config_file.parent.mkdir(parents=True, exist_ok=True)
+    paths().config_file.write_text('[nbs_cli]\nredis_port = 60737\n')
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({}))
+    with pytest.raises(ValueError, match="redis_port.*beamline package such as sst-assistant"):
+        CliConfig.load()
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        "nbs_agents.settings": [("bl", "plugin_targets:SETTINGS")],
+    }))
+    monkeypatch.setenv("NBS_REDIS_SSL", "true")
+    monkeypatch.setenv("NBS_KEYS", "a,b")
+    config = CliConfig.load()
+    assert config.extra == {"redis_host": "localhost", "redis_port": 60737, "redis_ssl": True, "keys": ["a", "b"]}
+    assert not hasattr(config, "redis_port")
+
+
+def test_sandbox_paths_come_from_plugins(monkeypatch):
+    import importlib.metadata
+
+    from nbs_agents.assistant import resources
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        "nbs_agents.settings": [("bl", "plugin_targets:SETTINGS")],
+        resources.SANDBOX_PATHS_ENTRY_POINT: [("bl", "plugin_targets:sandbox_paths")],
+    }))
+    assert resources.sandbox_paths() == []
+    monkeypatch.setenv("NBS_REDIS_SSL", "1")
+    assert resources.sandbox_paths() == [("/etc/bl.secret", "NBS_BL_SECRET")]
+
+
+def test_beamline_without_a_provider_says_what_it_lacks(monkeypatch):
+    import importlib.metadata
+
+    from nbs_agents.beamline_info import BeamlineInfo, load_beamline_info
+    from nbs_agents.cli.config import CliConfig
+    from nbs_agents.cli.core import Beamline, CliError
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({}))
+    bl = Beamline(CliConfig())
+    assert type(bl.info) is BeamlineInfo and bl.capabilities() == []
+    assert bl.beam() is None and bl.estimate({"name": "x"}) is None
+    for verb, args in (("samples", ()), ("diagnose", ()), ("device", (["m"],))):
+        with pytest.raises(CliError, match="not available at this beamline"):
+            getattr(bl, verb)(*args)
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", fake_entry_points({
+        "nbs_agents.beamline_info": [("bl", "plugin_targets:info")],
+    }))
+    bl = Beamline(CliConfig(beam_map_file="/x/beam_map.toml"))
+    assert bl.capabilities() == ["samples", "status_pvs"]
+    assert bl.samples() == {"s1": {"name": "graphite"}}
+    assert load_beamline_info().name == "static"

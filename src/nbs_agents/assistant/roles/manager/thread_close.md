@@ -1,0 +1,1 @@
+Thread {thread_id} has been quiet for {minutes} min and is closing. Reply with a summary of two to four lines: what was asked, what you found, any directive proposed, and anything left open. Your final message is the summary; it goes into notebook/threads.md, which later calls read. Run no commands.

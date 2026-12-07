@@ -207,7 +207,7 @@ def check_rows(config=None) -> list[Row]:
     list of tuple
         ``(state, name, detail)`` rows; ``state`` is ``OK``, ``WARN`` or ``FAIL``.
     """
-    from .config import AgentsConfig
+    from .config import NO_AGENT_LOG, AgentsConfig
 
     p = paths()
     rows: list[Row] = [(OK, "beamline", f"{p.beamline} ({p.root})")]
@@ -234,12 +234,13 @@ def check_rows(config=None) -> list[Row]:
         server = shutil.which(config.agent_log.redis_server.split()[0])
         rows.append((OK if server else FAIL, "redis-server", server or f"{config.agent_log.redis_server} not found"))
     rows.append(row("QueueServer", probe(lambda: _queueserver(config.qs_addr))))
-    rows.append(row("beamline Redis", probe(lambda: _redis_ping(config.redis_settings))))
     if config.agent_log.dedicated:
         state, detail = probe(lambda: _redis_ping(config.agent_log_settings))
         if state == FAIL and config.agent_log.serve:
             state, detail = WARN, "not running (nbs-agents-runner starts it)"
         rows.append((state, "agent-log Redis", detail))
+    else:
+        rows.append((FAIL, "agent-log Redis", NO_AGENT_LOG))
     rows.append(row("Tiled", probe(lambda: _tiled(config.tiled_uri))))
     if not config.tiled_path:
         rows.append((WARN, "tiled_path", "not set: runs are read from the server's root catalog"))
@@ -285,7 +286,7 @@ def show_paths(out=print) -> int:
     out(f"beamline         {p.beamline}")
     out(f"home             {p.home}")
     for name in ("root", "config_file", "gateway_env", "token", "agent_log_dir", "tiled_cache", "tiled_agent_key",
-                 "attachments", "kb_agent", "sessions", "assistant", "logs"):
+                 "attachments", "kb_agent", "references", "sessions", "assistant", "logs"):
         out(f"{name:<16} {getattr(p, name)}")
     return 0
 
@@ -339,6 +340,10 @@ def main(argv=None) -> int:
     add_beamline_argument(sub.add_parser("paths", help="print where every file lives"))
     sub.add_parser("beamlines", help="list the beamlines set up")
     add_beamline_argument(sub.add_parser("tiled-login", help="log in to Tiled now"))
+    archive_parser = sub.add_parser(
+        "archive", help="move agent notebooks, digests, directives, session workdirs and logs to archive/<time>/")
+    add_beamline_argument(archive_parser)
+    archive_parser.add_argument("--dry-run", action="store_true", help="only list what would move")
     args = parser.parse_args(argv)
     stop = choose_beamline(args)
     if stop is not None:
@@ -351,6 +356,10 @@ def main(argv=None) -> int:
         return show_beamlines()
     if args.command == "tiled-login":
         return tiled_login()
+    if args.command == "archive":
+        from .archive import archive
+
+        return archive(paths(), dry_run=args.dry_run)
     return check()
 
 

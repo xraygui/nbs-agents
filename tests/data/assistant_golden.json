@@ -1,0 +1,1952 @@
+{
+ "chat_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 2 run(s) of c_xas s1 C (scans 1-2) (runs: r1 r2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:02:00 scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100: run abort (runs: r4)\n\nSnapshot taken at 08:02:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-3",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "3",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [checkin] 09:02:01 hourly check-in: runs finished in the last 60 min with no post from you\n\nSnapshot taken at 09:02:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--session-id",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\n\nA person asked you a question. This conversation is thread <THREAD>: you answer it here, and their follow-ups resume this conversation.\nIt was asked from the top-level box, about nothing in particular: start from the snapshot.\n\nThe question:\n- 09:02:01 gui asked: why is s2 noisy?\n\nSnapshot taken at 09:02:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800003721.0,\"kind\":\"operator\",\"text\":\"why is s2 noisy?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"}]\n\n## Your notebook\n(empty)\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.\n- To see what another assistant role saw or did, read it first with `nbs-cli role show NAME` (its tile, record and notebook). Use `nbs-cli role request NAME \"...\"` only when you need that role's own tools (a re-plot with other keys, a re-check with its rules). Its answer comes back into this thread and resumes you.\n- If the person tells you something a role should keep doing or stop doing (\"U6 is known to charge, stop alerting on it\"), propose it: write it to `notebook/threads/<THREAD>/directive.md`, then `nbs-cli directive propose ROLE --file notebook/threads/<THREAD>/directive.md --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in your answer that you proposed it and what it would change.\n- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K] [--norm K|none] [--x K] [--kind ratio|normalized|raw|panels|map|bars] [--average|--no-average] [--exclude RUN] --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it. The health role also works by fixed rules; a directive reaches it only when it calls its model to explain a change.\n- Keep scratch files for this thread under `notebook/threads/<THREAD>/`.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet",
+    "--resume",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "Thread <THREAD> has been quiet for 30 min and is closing. Reply with a summary of two to four lines: what was asked, what you found, any directive proposed, and anything left open. Your final message is the summary; it goes into notebook/threads.md, which later calls read. Run no commands.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "claude-fable-5-1"
+   ],
+   "driver": "assistant-call-4",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "4",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\n\nThe operator asked for a blind re-check of the summary the assistant posted at 08:01:00.\nYou do not see that post, on purpose: form your own view from the data. Do not look it up in the\nrecord (`nbs-cli log`) before you have posted yours.\nThe events behind that post were:\n- [group_end] group finished (the next run changed plan, sample or edge): 2 run(s) of c_xas s1 C (scans 1-2) (runs: r1 r2)\nThe operator added: look at i0 too\n\nSnapshot taken at 09:32:02, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800003721.0,\"kind\":\"operator\",\"text\":\"why is s2 noisy?\",\"source\":\"gui\",\"thread\":\"<THREAD>\",\"thread_status\":\"closed\",\"thread_summary\":\"Asked why s2 is noisy: it charges.\"},{\"t\":1800005522.0,\"kind\":\"operator\",\"text\":\"Re-check the 08:01:00 summary with claude-fable-5-1: look at i0 too\",\"source\":\"gui\",\"recheck\":{\"t\":1800000060.0,\"model\":\"claude-fable-5-1\",\"note\":\"look at i0 too\"}}]\n\n## Your notebook\n### notebook/threads.md\n# Closed threads (newest last)\n\n## 2027-01-15 09:02 thread <THREAD> (gui): why is s2 noisy?\nAsked why s2 is noisy: it charges.\nPost your own view once with `nbs-cli post --kind summary --file notebook/post.md` (as an alert if the operator must act), then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "claude-fable-5-1",
+    "NBS_RECHECK_OF": "1800000060.0"
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-5",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "5",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 09:47:02 group finished (the next run changed plan, sample or edge): 2 run(s) of c_xas s2 C (scans 3-4) (runs: r3 r4)\n\nSnapshot taken at 09:47:02, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":true,\"drivers\":[{\"agent_uid\":\"d1\",\"record\":\"bl-AGENTd1\",\"goal\":\"measure U6\",\"since\":1800005522.0}]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800003721.0,\"kind\":\"operator\",\"text\":\"why is s2 noisy?\",\"source\":\"gui\",\"thread\":\"<THREAD>\",\"thread_status\":\"closed\",\"thread_summary\":\"Asked why s2 is noisy: it charges.\"},{\"t\":1800005522.0,\"kind\":\"operator\",\"text\":\"Re-check the 08:01:00 summary with claude-fable-5-1: look at i0 too\",\"source\":\"gui\",\"recheck\":{\"t\":1800000060.0,\"model\":\"claude-fable-5-1\",\"note\":\"look at i0 too\"}},{\"t\":1800005522.0,\"kind\":\"error\",\"text\":\"call 4 ended without posting its re-check; see <DIR1>/call6.log\",\"source\":\"assistant\"},{\"t\":1800006422.0,\"kind\":\"run\",\"text\":\"scan 5 c_xas success on U6, C edge, 60 pts, jump 2.01, J/N 157, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r5\",\"exit_status\":\"success\",\"driver_run\":true,\"scan_id\":5,\"plan\":\"c_xas\",\"sample\":\"U6\",\"edge\":\"C\"}]\n\n## Your notebook\n### notebook/threads.md\n# Closed threads (newest last)\n\n## 2027-01-15 09:02 thread <THREAD> (gui): why is s2 noisy?\nAsked why s2 is noisy: it charges.\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-6",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "6",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [digest] 09:47:02 a driver's group finished (the next run changed plan, sample or edge): 1 run(s) of c_xas U6 C (scan 5) (runs: r5)\n\nSnapshot taken at 09:47:02, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":true,\"drivers\":[{\"agent_uid\":\"d1\",\"record\":\"bl-AGENTd1\",\"goal\":\"measure U6\",\"since\":1800005522.0}]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800003721.0,\"kind\":\"operator\",\"text\":\"why is s2 noisy?\",\"source\":\"gui\",\"thread\":\"<THREAD>\",\"thread_status\":\"closed\",\"thread_summary\":\"Asked why s2 is noisy: it charges.\"},{\"t\":1800005522.0,\"kind\":\"operator\",\"text\":\"Re-check the 08:01:00 summary with claude-fable-5-1: look at i0 too\",\"source\":\"gui\",\"recheck\":{\"t\":1800000060.0,\"model\":\"claude-fable-5-1\",\"note\":\"look at i0 too\"}},{\"t\":1800005522.0,\"kind\":\"error\",\"text\":\"call 4 ended without posting its re-check; see <DIR1>/call6.log\",\"source\":\"assistant\"},{\"t\":1800006422.0,\"kind\":\"run\",\"text\":\"scan 5 c_xas success on U6, C edge, 60 pts, jump 2.01, J/N 157, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r5\",\"exit_status\":\"success\",\"driver_run\":true,\"scan_id\":5,\"plan\":\"c_xas\",\"sample\":\"U6\",\"edge\":\"C\"},{\"t\":1800006422.0,\"kind\":\"run\",\"text\":\"scan 6 c_xas success on U7, C edge, 60 pts, jump 1.99, J/N 191, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r6\",\"exit_status\":\"success\",\"driver_run\":true,\"scan_id\":6,\"plan\":\"c_xas\",\"sample\":\"U7\",\"edge\":\"C\"}]\n\n## Your notebook\n### notebook/threads.md\n# Closed threads (newest last)\n\n## 2027-01-15 09:02 thread <THREAD> (gui): why is s2 noisy?\nAsked why s2 is noisy: it charges.\n\n## Driver sessions since the last digest\n\n### Session d1 (open), goal: measure U6\nIts record (d1) since the session opened: 1 entries, all of it in digest/driver-d1.md.\n09:32:02 [note] plan: U6 then U7 at the C edge\nRunning and queued for it (with the reasons it gave):\n(nothing)\n\nThis call writes the digest. Read the driver records above in full (Read the digest/ file where one is cut) and post one `summary` for a person who was away: what the driver did and found since the last digest, what it is doing now and has queued, and anything they need to decide. Do not retell it step by step, and do not judge its science again unless you see a problem it missed; then say so plainly.\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-7",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "7",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [digest] 09:47:02 driver session d1 ended (goal: measure U6)\n\nSnapshot taken at 09:47:02, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"two runs of s1, both fine\",\"source\":\"assistant\",\"call\":1},{\"t\":1800000120.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800003721.0,\"kind\":\"operator\",\"text\":\"why is s2 noisy?\",\"source\":\"gui\",\"thread\":\"<THREAD>\",\"thread_status\":\"closed\",\"thread_summary\":\"Asked why s2 is noisy: it charges.\"},{\"t\":1800005522.0,\"kind\":\"operator\",\"text\":\"Re-check the 08:01:00 summary with claude-fable-5-1: look at i0 too\",\"source\":\"gui\",\"recheck\":{\"t\":1800000060.0,\"model\":\"claude-fable-5-1\",\"note\":\"look at i0 too\"}},{\"t\":1800005522.0,\"kind\":\"error\",\"text\":\"call 4 ended without posting its re-check; see <DIR1>/call6.log\",\"source\":\"assistant\"},{\"t\":1800006422.0,\"kind\":\"run\",\"text\":\"scan 5 c_xas success on U6, C edge, 60 pts, jump 2.01, J/N 157, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r5\",\"exit_status\":\"success\",\"driver_run\":true,\"scan_id\":5,\"plan\":\"c_xas\",\"sample\":\"U6\",\"edge\":\"C\"},{\"t\":1800006422.0,\"kind\":\"run\",\"text\":\"scan 6 c_xas success on U7, C edge, 60 pts, jump 1.99, J/N 191, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r6\",\"exit_status\":\"success\",\"driver_run\":true,\"scan_id\":6,\"plan\":\"c_xas\",\"sample\":\"U7\",\"edge\":\"C\"}]\n\n## Your notebook\n### notebook/threads.md\n# Closed threads (newest last)\n\n## 2027-01-15 09:02 thread <THREAD> (gui): why is s2 noisy?\nAsked why s2 is noisy: it charges.\n\n## Driver sessions since the last digest\n\n### Session d1 (ended), goal: measure U6\nIts record (d1) since 09:32:02: 0 entries, all of it in digest/driver-d1.md.\n(nothing new)\n\nThis call writes the digest. Read the driver records above in full (Read the digest/ file where one is cut) and post one `summary` for a person who was away: what the driver did and found since the last digest, what it is doing now and has queued, and anything they need to decide. Do not retell it step by step, and do not judge its science again unless you see a problem it missed; then say so plainly.\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  }
+ ],
+ "chat_record": {
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s1",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r3",
+    "sample": "s2",
+    "scan_id": 3,
+    "source": "assistant",
+    "text": "scan 3 c_xas success on s2, C edge, 60 pts, jump 2, J/N 182, i0 100"
+   },
+   {
+    "call": 1,
+    "kind": "summary",
+    "source": "assistant",
+    "text": "two runs of s1, both fine"
+   },
+   {
+    "alerts": [
+     "run abort"
+    ],
+    "edge": "C",
+    "exit_status": "abort",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r4",
+    "sample": "s2",
+    "scan_id": 4,
+    "source": "assistant",
+    "text": "scan 4 c_xas abort on s2, C edge, 60 pts, jump 2, J/N 154, i0 100"
+   },
+   {
+    "kind": "operator",
+    "source": "gui",
+    "text": "why is s2 noisy?",
+    "thread": "<THREAD>",
+    "thread_status": "closed",
+    "thread_summary": "Asked why s2 is noisy: it charges."
+   },
+   {
+    "kind": "operator",
+    "recheck": {
+     "model": "claude-fable-5-1",
+     "note": "look at i0 too",
+     "t": 1800000060.0
+    },
+    "source": "gui",
+    "text": "Re-check the 08:01:00 summary with claude-fable-5-1: look at i0 too"
+   },
+   {
+    "kind": "error",
+    "source": "assistant",
+    "text": "call 4 ended without posting its re-check; see <DIR1>/call6.log"
+   },
+   {
+    "driver_run": true,
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r5",
+    "sample": "U6",
+    "scan_id": 5,
+    "source": "assistant",
+    "text": "scan 5 c_xas success on U6, C edge, 60 pts, jump 2.01, J/N 157, i0 100"
+   },
+   {
+    "driver_run": true,
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r6",
+    "sample": "U7",
+    "scan_id": 6,
+    "source": "assistant",
+    "text": "scan 6 c_xas success on U7, C edge, 60 pts, jump 1.99, J/N 191, i0 100"
+   }
+  ],
+  "tiles": {}
+ },
+ "directive_checkin_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [checkin] 09:01:01 hourly check-in: runs finished in the last 60 min with no post from you\n\nSnapshot taken at 09:01:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\n\n## Directives (a person confirmed these; follow them until they expire)\nDirectives a person confirmed. Follow them until they expire.\n\n- Summarize U6 runs together (<DIRECTIVE>; confirmed by jamie; until 12h, at the latest 2027-01-15 20:00)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:01:00 scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100: run abort (runs: r2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\n## Directives (a person confirmed these; follow them until they expire)\nDirectives a person confirmed. Follow them until they expire.\n\n- Do not alert on U6 charging (<DIRECTIVE>; confirmed by jamie; until 12h, at the latest 2027-01-15 20:00)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  }
+ ],
+ "directive_checkin_records": {
+  "integrity": [],
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "alerts": [
+     "run abort"
+    ],
+    "edge": "C",
+    "exit_status": "abort",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s1",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   }
+  ],
+  "tiles": {
+   "integrity": null
+  }
+ },
+ "engineering_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_count s1 (scan 11) (runs: c1)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 11 nbs_count success on s1, 3 pts, i0 114\",\"source\":\"assistant\",\"run_uid\":\"c1\",\"exit_status\":\"success\",\"scan_id\":11,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 12 nbs_scan success on s1, 21 pts, i0 51.4\",\"source\":\"assistant\",\"run_uid\":\"m1\",\"exit_status\":\"success\",\"scan_id\":12,\"plan\":\"nbs_scan\",\"sample\":\"s1\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_scan s1 (scan 12) (runs: m1)\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of fly_max s1 (scan 13) (runs: f1)\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_count s1 (scan 14) (runs: c2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 11 nbs_count success on s1, 3 pts, i0 114\",\"source\":\"assistant\",\"run_uid\":\"c1\",\"exit_status\":\"success\",\"scan_id\":11,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 12 nbs_scan success on s1, 21 pts, i0 51.4\",\"source\":\"assistant\",\"run_uid\":\"m1\",\"exit_status\":\"success\",\"scan_id\":12,\"plan\":\"nbs_scan\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 13 fly_max success on s1, 11 pts, i0 110\",\"source\":\"assistant\",\"run_uid\":\"f1\",\"exit_status\":\"success\",\"scan_id\":13,\"plan\":\"fly_max\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 14 nbs_count success on s1, 3 pts, i0 0\",\"source\":\"assistant\",\"run_uid\":\"c2\",\"exit_status\":\"success\",\"scan_id\":14,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 15 nbs_grid_scan success on s1, 6 pts, i0 110\",\"source\":\"assistant\",\"run_uid\":\"g1\",\"exit_status\":\"success\",\"scan_id\":15,\"plan\":\"nbs_grid_scan\",\"sample\":\"s1\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  }
+ ],
+ "engineering_records": {
+  "integrity": [],
+  "manager": [
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_count",
+    "run_uid": "c1",
+    "sample": "s1",
+    "scan_id": 11,
+    "source": "assistant",
+    "text": "scan 11 nbs_count success on s1, 3 pts, i0 114"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_scan",
+    "run_uid": "m1",
+    "sample": "s1",
+    "scan_id": 12,
+    "source": "assistant",
+    "text": "scan 12 nbs_scan success on s1, 21 pts, i0 51.4"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "fly_max",
+    "run_uid": "f1",
+    "sample": "s1",
+    "scan_id": 13,
+    "source": "assistant",
+    "text": "scan 13 fly_max success on s1, 11 pts, i0 110"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_count",
+    "run_uid": "c2",
+    "sample": "s1",
+    "scan_id": 14,
+    "source": "assistant",
+    "text": "scan 14 nbs_count success on s1, 3 pts, i0 0"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_grid_scan",
+    "run_uid": "g1",
+    "sample": "s1",
+    "scan_id": 15,
+    "source": "assistant",
+    "text": "scan 15 nbs_grid_scan success on s1, 6 pts, i0 110"
+   }
+  ],
+  "plotter": [
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "c1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 11 nbs_count on s1 (count, 3 pts): i0 114 \u00b1 0.4, sc 2.21e+03 \u00b1 12",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "c1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 11 nbs_count on s1 (count, 3 pts): i0 114 \u00b1 0.4, sc 2.21e+03 \u00b1 12\n\n![each detector's mean](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "m1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 12 nbs_scan on s1 (scan, 21 pts): i0 max 120 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45); sc max 2.21e+03 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "m1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 12 nbs_scan on s1 (scan, 21 pts): i0 max 120 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45); sc max 2.21e+03 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45)\n\n![each detector against mir1_pitch](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "f1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 13 fly_max on s1 (fly, 11 pts): ref max 9 at 1.43 (plateau 1.4 to 1.5, FWHM 0.2)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "f1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 13 fly_max on s1 (fly, 11 pts): ref max 9 at 1.43 (plateau 1.4 to 1.5, FWHM 0.2)\n\n![each detector against grating](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "c2"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 14 nbs_count on s1 (count, 3 pts): i0 0, sc 0, fs1_cam_stats1_total 5.2e+06 \u00b1 1.1e+03, fs1_cam_stats1_centroid_x 311 \u00b1 0.2, fs1_cam_stats1_centroid_y 240 \u00b1 0.3; i0, sc zero: screen in?",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "c2"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 14 nbs_count on s1 (count, 3 pts): i0 0, sc 0, fs1_cam_stats1_total 5.2e+06 \u00b1 1.1e+03, fs1_cam_stats1_centroid_x 311 \u00b1 0.2, fs1_cam_stats1_centroid_y 240 \u00b1 0.3; i0, sc zero: screen in?\n\n![each detector's mean](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)\n\n![a map of each detector](att:<ATT>)",
+    "worker": true
+   }
+  ],
+  "reduce": [
+   [
+    "summary",
+    "c1",
+    "--type",
+    "count"
+   ],
+   [
+    "plot",
+    "c1",
+    "--kind",
+    "bars",
+    "-o",
+    "plots/scan11-bars.png",
+    "--type",
+    "count"
+   ],
+   [
+    "summary",
+    "m1",
+    "--type",
+    "scan"
+   ],
+   [
+    "plot",
+    "m1",
+    "--kind",
+    "panels",
+    "-o",
+    "plots/scan12-panels.png",
+    "--type",
+    "scan"
+   ],
+   [
+    "summary",
+    "f1",
+    "--type",
+    "fly"
+   ],
+   [
+    "plot",
+    "f1",
+    "--kind",
+    "panels",
+    "-o",
+    "plots/scan13-panels.png",
+    "--mark-max",
+    "--type",
+    "fly"
+   ],
+   [
+    "summary",
+    "c2",
+    "--type",
+    "count"
+   ],
+   [
+    "plot",
+    "c2",
+    "--kind",
+    "bars",
+    "-o",
+    "plots/scan14-bars.png",
+    "--type",
+    "count"
+   ],
+   [
+    "summary",
+    "g1",
+    "--type",
+    "grid"
+   ],
+   [
+    "plot",
+    "g1",
+    "--kind",
+    "map",
+    "-o",
+    "plots/scan15-map.png",
+    "--type",
+    "grid"
+   ]
+  ],
+  "tiles": {
+   "integrity": null,
+   "plotter": {
+    "ack": null,
+    "cleared": false,
+    "figure": "att:<ATT>",
+    "last_ack": null,
+    "latest": null,
+    "message": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)",
+    "model": null,
+    "role": "plotter",
+    "run_uids": [
+     "g1"
+    ],
+    "severity": "ok",
+    "ts": 1800000060.0
+   }
+  }
+ },
+ "failure_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of c_xas s1 C (scan 1) (runs: r1)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--session-id",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\n\nA person asked you a question. This conversation is thread <THREAD>: you answer it here, and their follow-ups resume this conversation.\nIt was asked from the top-level box, about nothing in particular: start from the snapshot.\n\nThe question:\n- 08:16:01 gui asked: is s2 ok?\n\nSnapshot taken at 08:16:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000961.0,\"kind\":\"error\",\"text\":\"call 1 timed out; see <DIR1>/call1.log\",\"source\":\"assistant\"},{\"t\":1800000961.0,\"kind\":\"operator\",\"text\":\"is s2 ok?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"}]\n\n## Your notebook\n(empty)\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.\n- To see what another assistant role saw or did, read it first with `nbs-cli role show NAME` (its tile, record and notebook). Use `nbs-cli role request NAME \"...\"` only when you need that role's own tools (a re-plot with other keys, a re-check with its rules). Its answer comes back into this thread and resumes you.\n- If the person tells you something a role should keep doing or stop doing (\"U6 is known to charge, stop alerting on it\"), propose it: write it to `notebook/threads/<THREAD>/directive.md`, then `nbs-cli directive propose ROLE --file notebook/threads/<THREAD>/directive.md --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in your answer that you proposed it and what it would change.\n- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K] [--norm K|none] [--x K] [--kind ratio|normalized|raw|panels|map|bars] [--average|--no-average] [--exclude RUN] --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it. The health role also works by fixed rules; a directive reaches it only when it calls its model to explain a change.\n- Keep scratch files for this thread under `notebook/threads/<THREAD>/`.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--resume",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "New in thread <THREAD> since your last answer:\n- 08:16:01 answer answered: s2 looks fine\n- 08:16:01 jamie asked: and s1?\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--session-id",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\n\nA person asked you a question. This conversation is thread <THREAD>: you answer it here, and their follow-ups resume this conversation.\nIt was asked from the top-level box, about nothing in particular: start from the snapshot.\n\nEarlier in this thread:\n- 08:16:01 gui asked: is s2 ok?\n\nNew:\n- 08:16:01 answer answered: s2 looks fine\n- 08:16:01 jamie asked: and s1?\n\nSnapshot taken at 08:16:01, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000961.0,\"kind\":\"error\",\"text\":\"call 1 timed out; see <DIR1>/call1.log\",\"source\":\"assistant\"},{\"t\":1800000961.0,\"kind\":\"operator\",\"text\":\"is s2 ok?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"}]\n\n## Your notebook\n(empty)\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.\n- To see what another assistant role saw or did, read it first with `nbs-cli role show NAME` (its tile, record and notebook). Use `nbs-cli role request NAME \"...\"` only when you need that role's own tools (a re-plot with other keys, a re-check with its rules). Its answer comes back into this thread and resumes you.\n- If the person tells you something a role should keep doing or stop doing (\"U6 is known to charge, stop alerting on it\"), propose it: write it to `notebook/threads/<THREAD>/directive.md`, then `nbs-cli directive propose ROLE --file notebook/threads/<THREAD>/directive.md --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in your answer that you proposed it and what it would change.\n- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K] [--norm K|none] [--x K] [--kind ratio|normalized|raw|panels|map|bars] [--average|--no-average] [--exclude RUN] --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it. The health role also works by fixed rules; a directive reaches it only when it calls its model to explain a change.\n- Keep scratch files for this thread under `notebook/threads/<THREAD>/`.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--resume",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "New in thread <THREAD> since your last answer:\n- 08:16:01 answer answered: s1 too\n- 08:16:01 jamie asked: anything else?\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus",
+    "--session-id",
+    "<UUID>"
+   ],
+   "driver": "assistant-thread-<THREAD>",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\n\nA person asked you a question. This conversation is thread <THREAD>: you answer it here, and their follow-ups resume this conversation.\nIt was asked from the top-level box, about nothing in particular: start from the snapshot.\n\nEarlier in this thread:\n- 08:16:01 gui asked: is s2 ok?\n- 08:16:01 answer answered: s2 looks fine\n- 08:16:01 jamie asked: and s1?\n\nNew:\n- 08:16:01 answer answered: s1 too\n- 08:16:01 jamie asked: anything else?\n\nSnapshot taken at 08:31:02, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000961.0,\"kind\":\"error\",\"text\":\"call 1 timed out; see <DIR1>/call1.log\",\"source\":\"assistant\"},{\"t\":1800000961.0,\"kind\":\"operator\",\"text\":\"is s2 ok?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"}]\n\n## Your notebook\n(empty)\n\nYour final message is your answer: the runner shows it to the person in thread <THREAD>. Do not use `nbs-cli post` for it.\n- To see what another assistant role saw or did, read it first with `nbs-cli role show NAME` (its tile, record and notebook). Use `nbs-cli role request NAME \"...\"` only when you need that role's own tools (a re-plot with other keys, a re-check with its rules). Its answer comes back into this thread and resumes you.\n- If the person tells you something a role should keep doing or stop doing (\"U6 is known to charge, stop alerting on it\"), propose it: write it to `notebook/threads/<THREAD>/directive.md`, then `nbs-cli directive propose ROLE --file notebook/threads/<THREAD>/directive.md --expires beamtime` (or a duration such as 12h, or a date). Only a person can confirm it; say in your answer that you proposed it and what it would change.\n- Never propose a free-text directive for the plotter role: it plots by fixed rules (a failed or aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots a series, a plan's runs or every run (\"don't normalize by i0\", other keys, leave out a scan), first make the plot yourself with `nbs-reduce plot` and those options and attach it, then propose them with `nbs-cli plot-setting propose --scope group:NAME|repeat:UID|plan:NAME[@SAMPLE]|all [--signal K] [--norm K|none] [--x K] [--kind ratio|normalized|raw|panels|map|bars] [--average|--no-average] [--exclude RUN] --why \"...\" --expires beamtime`. Only a person can confirm it; the plotter then re-plots with it. The health role also works by fixed rules; a directive reaches it only when it calls its model to explain a change.\n- Keep scratch files for this thread under `notebook/threads/<THREAD>/`.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_ASSISTANT_THREAD": "<THREAD>",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "<THREAD>"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:32:02 group finished (the next run changed plan, sample or edge): 1 run(s) of c_xas s2 C (scan 2) (runs: r2)\n\nSnapshot taken at 08:32:07, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s2\",\"edge\":\"C\"},{\"t\":1800000961.0,\"kind\":\"error\",\"text\":\"call 1 timed out; see <DIR1>/call1.log\",\"source\":\"assistant\"},{\"t\":1800000961.0,\"kind\":\"operator\",\"text\":\"is s2 ok?\",\"source\":\"gui\",\"thread\":\"<THREAD>\"},{\"t\":1800001922.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas success on s3, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s3\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  }
+ ],
+ "failure_records": {
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s2",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas success on s2, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   },
+   {
+    "kind": "error",
+    "source": "assistant",
+    "text": "call 1 timed out; see <DIR1>/call1.log"
+   },
+   {
+    "kind": "operator",
+    "source": "gui",
+    "text": "is s2 ok?",
+    "thread": "<THREAD>"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r3",
+    "sample": "s3",
+    "scan_id": 3,
+    "source": "assistant",
+    "text": "scan 3 c_xas success on s3, C edge, 60 pts, jump 2, J/N 182, i0 100"
+   }
+  ],
+  "terminated": [
+   "assistant-20270115",
+   "<THREAD>"
+  ],
+  "thread": {
+   "calling": false,
+   "messages": [
+    {
+     "by": "gui",
+     "kind": "question",
+     "source": "gui",
+     "text": "is s2 ok?"
+    },
+    {
+     "kind": "answer",
+     "model": "opus",
+     "text": "s2 looks fine"
+    },
+    {
+     "by": "jamie",
+     "kind": "question",
+     "source": "operator",
+     "text": "and s1?"
+    },
+    {
+     "kind": "answer",
+     "model": "opus",
+     "text": "s1 too"
+    },
+    {
+     "by": "jamie",
+     "kind": "question",
+     "source": "operator",
+     "text": "anything else?"
+    },
+    {
+     "kind": "error",
+     "text": "the assistant could not answer (call exited with status 1; see <DIR1>/call6.log)"
+    }
+   ],
+   "seen": 5,
+   "started": true,
+   "status": "open",
+   "summary": null
+  },
+  "tiles": {}
+ },
+ "plot_settings_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 7 run(s) of c_xas s1 C (scans 1-7) (runs: r1 r2 r3 g1 g2 g3 g4)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 3 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":3,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas success on s1, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"g1\",\"exit_status\":\"success\",\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 5 c_xas fail on s1, C edge, 60 pts, jump 2.01, J/N 157, i0 100\",\"source\":\"assistant\",\"run_uid\":\"g2\",\"exit_status\":\"fail\",\"alerts\":[\"run fail\"],\"scan_id\":5,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 6 c_xas success on s1, C edge, 60 pts, jump 1.99, J/N 191, i0 100\",\"source\":\"assistant\",\"run_uid\":\"g3\",\"exit_status\":\"success\",\"scan_id\":6,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 7 c_xas success on s1, C edge, 60 pts, jump 2.01, J/N 190, i0 100\",\"source\":\"assistant\",\"run_uid\":\"g4\",\"exit_status\":\"success\",\"scan_id\":7,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 8 n_xas success on s1, C edge, 60 pts, jump 2.02, J/N 137, i0 100\",\"source\":\"assistant\",\"run_uid\":\"k1\",\"exit_status\":\"success\",\"scan_id\":8,\"plan\":\"n_xas\",\"sample\":\"s1\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:01:00 scan 3 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 182, i0 100: run abort (runs: r3)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:01:00 scan 5 c_xas fail on s1, C edge, 60 pts, jump 2.01, J/N 157, i0 100: run fail (runs: g2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "haiku"
+   ],
+   "driver": "assistant-plotter-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's plotter role;\nyour record for today is assistant-plotter-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [keys] 08:01:00 scan 8 n_xas (run k1): nbs-reduce could not settle the keys: two signals.\nnbs-reduce said: {\"ambiguous\":true,\"error\":\"two signals\",\"candidates\":{\"signal\":[\"sc\",\"tey\"]}} (runs: k1)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"r1\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\\n\\n![normalized](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"r1\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge)\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"r2\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge)\\n\\n![2 runs (same plan, sample and edge) with their average](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"r2\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 3 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series\",\"source\":\"assistant:plotter\",\"severity\":\"info\",\"run_uids\":[\"r3\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 3 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series\\n\\n![normalized](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"r3\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"g1\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\\n\\n![normalized](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g1\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 5 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status fail, so left out of its series\",\"source\":\"assistant:plotter\",\"severity\":\"info\",\"run_uids\":[\"g2\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 5 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status fail, so left out of its series\\n\\n![normalized](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g2\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series)\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"g3\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series)\\n\\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g3\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); plot settings <DIRECTIVE>\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"g3\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); plot settings <DIRECTIVE>\\n\\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g3\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"g3\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\\n\\n![raw](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g3\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 7 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"g4\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000060.0,\"kind\":\"summary\",\"text\":\"scan 7 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\\n\\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"g4\"],\"worker\":true},{\"t\":1800000060.0,\"kind\":\"tile\",\"text\":\"scan 8: choosing keys (nbs-reduce could not settle the keys: two signals)\",\"source\":\"assistant:plotter\",\"severity\":\"info\",\"run_uids\":[\"k1\"],\"worker\":true}]\n\n## Your notebook\n(empty)\n\nThe runner plots every run itself with nbs-reduce; it called you because it could not settle the keys for these runs. For each:\n1. Run `nbs-reduce keys RUN` and choose the signal(s) and normalization from what each key is and its signal check. Never pick a key with no signal; if no key shows the edge, say so.\n2. Plot with `nbs-reduce plot RUN --signal K --norm K --kind normalized -o plots/NAME.png`, store it with `nbs-cli attach plots/NAME.png --alt \"...\" --run RUN`, and post your tile with `nbs-cli post --tile --severity info --figure att:ID --file notebook/tile.md`: the keys and why.\n3. Write your choice as JSON, `{\"signal\": [\"K\"], \"norm\": \"K\" or null, \"why\": \"...\"}`, to the file named for that run below. The runner then uses those keys for the next runs of the same plan and detectors without calling you.\n- run k1: write `keys-choice/n_xas-78cd2fe5f607.json`\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:plotter",
+    "NBS_MODEL": "haiku",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "plotter",
+   "uid": "assistant-plotter-20270115"
+  }
+ ],
+ "plot_settings_records": {
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s1",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   },
+   {
+    "alerts": [
+     "run abort"
+    ],
+    "edge": "C",
+    "exit_status": "abort",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r3",
+    "sample": "s1",
+    "scan_id": 3,
+    "source": "assistant",
+    "text": "scan 3 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 182, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "g1",
+    "sample": "s1",
+    "scan_id": 4,
+    "source": "assistant",
+    "text": "scan 4 c_xas success on s1, C edge, 60 pts, jump 2, J/N 154, i0 100"
+   },
+   {
+    "alerts": [
+     "run fail"
+    ],
+    "edge": "C",
+    "exit_status": "fail",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "g2",
+    "sample": "s1",
+    "scan_id": 5,
+    "source": "assistant",
+    "text": "scan 5 c_xas fail on s1, C edge, 60 pts, jump 2.01, J/N 157, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "g3",
+    "sample": "s1",
+    "scan_id": 6,
+    "source": "assistant",
+    "text": "scan 6 c_xas success on s1, C edge, 60 pts, jump 1.99, J/N 191, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "g4",
+    "sample": "s1",
+    "scan_id": 7,
+    "source": "assistant",
+    "text": "scan 7 c_xas success on s1, C edge, 60 pts, jump 2.01, J/N 190, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "n_xas",
+    "run_uid": "k1",
+    "sample": "s1",
+    "scan_id": 8,
+    "source": "assistant",
+    "text": "scan 8 n_xas success on s1, C edge, 60 pts, jump 2.02, J/N 137, i0 100"
+   }
+  ],
+  "plotter": [
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r2"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r2"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge)\n\n![2 runs (same plan, sample and edge) with their average](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r3"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 3 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r3"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 3 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g2"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 5 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status fail, so left out of its series",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g2"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 5 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status fail, so left out of its series\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g3"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g3"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series)\n\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g3"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); plot settings <DIRECTIVE>",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g3"
+    ],
+    "source": "assistant:plotter",
+    "text": "re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); plot settings <DIRECTIVE>\n\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g3"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g3"
+    ],
+    "source": "assistant:plotter",
+    "text": "re-plotted for plot setting <DIRECTIVE>: scan 6 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\n\n![raw](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g4"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 7 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g4"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 7 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (group U5 eslit series); left out 4; plot settings <DIRECTIVE>, <DIRECTIVE>\n\n![2 runs (group U5 eslit series) overlaid](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "kind": "tile",
+    "run_uids": [
+     "k1"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 8: choosing keys (nbs-reduce could not settle the keys: two signals)",
+    "worker": true
+   }
+  ],
+  "reduce": [
+   [
+    "summary",
+    "r1"
+   ],
+   [
+    "plot",
+    "r1",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan1-normalized.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "r1",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan1-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "r2"
+   ],
+   [
+    "plot",
+    "r1",
+    "r2",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan2-normalized-series.png",
+    "--average",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "r2",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan2-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "r3"
+   ],
+   [
+    "plot",
+    "r3",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan3-normalized.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "r3",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan3-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "g1"
+   ],
+   [
+    "plot",
+    "g1",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan4-normalized.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "g1",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan4-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "g2"
+   ],
+   [
+    "plot",
+    "g2",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan5-normalized.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "g2",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan5-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "g3"
+   ],
+   [
+    "plot",
+    "g1",
+    "g3",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan6-normalized-series.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "plot",
+    "g3",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan6-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "i0"
+   ],
+   [
+    "summary",
+    "g3",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g1",
+    "g3",
+    "--kind",
+    "normalized",
+    "-o",
+    "plots/scan6-normalized-series-replot.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g3",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan6-raw-replot.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "summary",
+    "g3",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g3",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan6-raw-replot.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g3",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan6-raw-replot.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "summary",
+    "g4",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g3",
+    "g4",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan7-raw-series.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "plot",
+    "g4",
+    "--kind",
+    "raw",
+    "-o",
+    "plots/scan7-raw.png",
+    "--signal",
+    "sc",
+    "--norm",
+    "none"
+   ],
+   [
+    "summary",
+    "k1"
+   ]
+  ],
+  "refused": "the plotter role takes no free-text directives: it plots every run with fixed rules (a failed or aborted run alone, a group's runs overlaid, repeats averaged). To change how it plots, propose a plot setting (nbs-cli plot-setting propose); for a one-off plot, use nbs-reduce plot yourself",
+  "tiles": {
+   "plotter": {
+    "ack": null,
+    "cleared": false,
+    "figure": null,
+    "last_ack": null,
+    "latest": null,
+    "message": "scan 8: choosing keys (nbs-reduce could not settle the keys: two signals)",
+    "model": null,
+    "role": "plotter",
+    "run_uids": [
+     "k1"
+    ],
+    "severity": "info",
+    "ts": 1800000060.0
+   }
+  }
+ },
+ "roles_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:00:00 group finished (the next run changed plan, sample or edge): 2 run(s) of c_xas s1 C (scans 1-2) (runs: r1 r2)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 3 n_xas success on s1, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"n_xas\",\"sample\":\"s1\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:00:00 group finished (the next run changed plan, sample or edge): 1 run(s) of n_xas s1 C (scan 3) (runs: r3)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 3 n_xas success on s1, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"n_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-call-3",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "3",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [reply] 08:00:00 the notes role replied: a quiet morning\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r1\",\"exit_status\":\"success\",\"scan_id\":1,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r2\",\"exit_status\":\"success\",\"scan_id\":2,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 3 n_xas success on s1, C edge, 60 pts, jump 2, J/N 182, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r3\",\"exit_status\":\"success\",\"scan_id\":3,\"plan\":\"n_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"run\",\"text\":\"scan 4 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 154, i0 100\",\"source\":\"assistant\",\"run_uid\":\"r4\",\"exit_status\":\"abort\",\"alerts\":[\"run abort\"],\"scan_id\":4,\"plan\":\"c_xas\",\"sample\":\"s1\",\"edge\":\"C\"},{\"t\":1800000000.0,\"kind\":\"reply\",\"text\":\"a quiet morning\",\"source\":\"assistant:notes\",\"role\":\"notes\",\"request_t\":1800000000.0}]\n\n## Your notebook\n(empty)\nPass on what the operator needs from each role's reply, in your own post.\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [flag] 08:00:00 scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge): reducer flag sc/i0: inverted_edge (runs: r2)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-integrity-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's integrity role;\nyour record for today is assistant-integrity-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [alert] 08:00:00 scan 4 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 154, i0 100: run abort (runs: r4)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Today's record, last 20 entries (nbs-cli log)\n[]\n\n## Your notebook\n(empty)\n\nYou check the data's integrity. For each alert or flag:\n- Give a differential diagnosis: at least three causes that could explain it (for example sample charging or damage, a detector or amplifier problem, beam or i0 trouble, the wrong keys, a real feature of the sample), and what would tell them apart.\n- Check every cause you name that a read verb can check (nbs-reduce summary, keys and compare against earlier runs or references; nbs-cli run, beam, device) before you post.\n- Form your view from the data. Do not read the driver's record or reasoning (`nbs-cli log` of a driver session) before you post; the manager weighs both views.\n- Post the diagnosis to your record (`nbs-cli post --kind advice`, or `--kind alert` when someone must act) with `--runs` for the runs, and keep your tile to one line.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:integrity",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "integrity",
+   "uid": "assistant-integrity-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "haiku"
+   ],
+   "driver": "assistant-plotter-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's plotter role;\nyour record for today is assistant-plotter-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [keys] 08:00:00 scan 3 n_xas (run r3): nbs-reduce could not settle the keys: two signals.\nnbs-reduce said: {\"ambiguous\":true,\"error\":\"two signals\",\"candidates\":{\"signal\":[\"sc\",\"tey\"]}} (runs: r3)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"tile\",\"text\":\"scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\",\"source\":\"assistant:plotter\",\"severity\":\"ok\",\"run_uids\":[\"r1\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000000.0,\"kind\":\"summary\",\"text\":\"scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\\n\\n![normalized](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"r1\"],\"worker\":true},{\"t\":1800000000.0,\"kind\":\"tile\",\"text\":\"scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge); flags: sc/i0: inverted_edge\",\"source\":\"assistant:plotter\",\"severity\":\"info\",\"run_uids\":[\"r2\"],\"figure\":\"att:<ATT>\",\"worker\":true},{\"t\":1800000000.0,\"kind\":\"summary\",\"text\":\"scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge); flags: sc/i0: inverted_edge\\n\\n![2 runs (same plan, sample and edge) with their average](att:<ATT>)\\n\\n![raw signal and norm](att:<ATT>)\",\"source\":\"assistant:plotter\",\"run_uids\":[\"r2\"],\"worker\":true},{\"t\":1800000000.0,\"kind\":\"tile\",\"text\":\"scan 3: choosing keys (nbs-reduce could not settle the keys: two signals)\",\"source\":\"assistant:plotter\",\"severity\":\"info\",\"run_uids\":[\"r3\"],\"worker\":true}]\n\n## Your notebook\n(empty)\n\nThe runner plots every run itself with nbs-reduce; it called you because it could not settle the keys for these runs. For each:\n1. Run `nbs-reduce keys RUN` and choose the signal(s) and normalization from what each key is and its signal check. Never pick a key with no signal; if no key shows the edge, say so.\n2. Plot with `nbs-reduce plot RUN --signal K --norm K --kind normalized -o plots/NAME.png`, store it with `nbs-cli attach plots/NAME.png --alt \"...\" --run RUN`, and post your tile with `nbs-cli post --tile --severity info --figure att:ID --file notebook/tile.md`: the keys and why.\n3. Write your choice as JSON, `{\"signal\": [\"K\"], \"norm\": \"K\" or null, \"why\": \"...\"}`, to the file named for that run below. The runner then uses those keys for the next runs of the same plan and detectors without calling you.\n- run r3: write `keys-choice/n_xas-78cd2fe5f607.json`\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:plotter",
+    "NBS_MODEL": "haiku",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "plotter",
+   "uid": "assistant-plotter-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "haiku"
+   ],
+   "driver": "assistant-health-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's health role;\nyour record for today is assistant-health-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [beam] 08:00:00 No beam expected at es1: shutter closed (a plan is running); changed: beam expected True -> False; shutter: Open -> Closed\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"tile\",\"text\":\"Beam expected at es1\",\"source\":\"assistant:health\",\"severity\":\"ok\",\"worker\":true},{\"t\":1800000000.0,\"kind\":\"tile\",\"text\":\"No beam expected at es1: shutter closed (a plan is running); changed: beam expected True -> False; shutter: Open -> Closed\",\"source\":\"assistant:health\",\"severity\":\"alert\",\"worker\":true}]\n\n## Your notebook\n(empty)\n\nThe runner has already written your tile from the beam map and status PVs. Explain the change in one or two lines: what it means for running and queued scans, the likely cause (nbs-cli beam --full shows the map), and whether a person must act. Post that to your tile with the same severity, or alert only if a person must act now.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:health",
+    "NBS_MODEL": "haiku",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "health",
+   "uid": "assistant-health-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "opus"
+   ],
+   "driver": "assistant-notes-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant's notes role;\nyour record for today is assistant-notes-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [request] 08:00:00 assistant asked: summarize the morning (runs: r1)\n\nSnapshot taken at 08:00:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000000.0,\"kind\":\"request\",\"text\":\"summarize the morning\",\"source\":\"assistant\",\"reply_to\":\"assistant-20270115\",\"run_uids\":[\"r1\"]}]\n\n## Your notebook\n(empty)\nAnswer each request with `nbs-cli post --kind answer --file notebook/post.md`; the runner passes your answer back to whoever asked.\nKeep your tile current with `nbs-cli post --tile --severity ok|info|warn|alert --file notebook/tile.md` (one or two lines; alert only when someone must act).\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant:notes",
+    "NBS_MODEL": "opus",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "notes",
+   "uid": "assistant-notes-20270115"
+  }
+ ],
+ "roles_records": {
+  "health": [
+   {
+    "kind": "tile",
+    "severity": "ok",
+    "source": "assistant:health",
+    "text": "Beam expected at es1",
+    "worker": true
+   },
+   {
+    "kind": "tile",
+    "severity": "alert",
+    "source": "assistant:health",
+    "text": "No beam expected at es1: shutter closed (a plan is running); changed: beam expected True -> False; shutter: Open -> Closed",
+    "worker": true
+   },
+   {
+    "kind": "tile",
+    "severity": "ok",
+    "source": "assistant:health",
+    "text": "Beam expected at es1; changed: beam expected False -> True; shutter: Closed -> Open",
+    "worker": true
+   }
+  ],
+  "integrity": [],
+  "manager": [
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r1",
+    "sample": "s1",
+    "scan_id": 1,
+    "source": "assistant",
+    "text": "scan 1 c_xas success on s1, C edge, 60 pts, jump 2, J/N 166, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r2",
+    "sample": "s1",
+    "scan_id": 2,
+    "source": "assistant",
+    "text": "scan 2 c_xas success on s1, C edge, 60 pts, jump 2, J/N 173, i0 100"
+   },
+   {
+    "edge": "C",
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "n_xas",
+    "run_uid": "r3",
+    "sample": "s1",
+    "scan_id": 3,
+    "source": "assistant",
+    "text": "scan 3 n_xas success on s1, C edge, 60 pts, jump 2, J/N 182, i0 100"
+   },
+   {
+    "alerts": [
+     "run abort"
+    ],
+    "edge": "C",
+    "exit_status": "abort",
+    "kind": "run",
+    "plan": "c_xas",
+    "run_uid": "r4",
+    "sample": "s1",
+    "scan_id": 4,
+    "source": "assistant",
+    "text": "scan 4 c_xas abort on s1, C edge, 60 pts, jump 2, J/N 154, i0 100"
+   },
+   {
+    "kind": "reply",
+    "request_t": 1800000000.0,
+    "role": "notes",
+    "source": "assistant:notes",
+    "text": "a quiet morning"
+   }
+  ],
+  "notes": [
+   {
+    "kind": "request",
+    "reply_to": "assistant-20270115",
+    "run_uids": [
+     "r1"
+    ],
+    "source": "assistant",
+    "text": "summarize the morning"
+   },
+   {
+    "call": 1,
+    "kind": "answer",
+    "source": "assistant:notes",
+    "text": "a quiet morning"
+   }
+  ],
+  "plotter": [
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 1 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1)\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r2"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge); flags: sc/i0: inverted_edge",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r2"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 2 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); 2 runs in its series (same plan, sample and edge); flags: sc/i0: inverted_edge\n\n![2 runs (same plan, sample and edge) with their average](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "kind": "tile",
+    "run_uids": [
+     "r3"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 3: choosing keys (nbs-reduce could not settle the keys: two signals)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "r4"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "r4"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series\n\n![normalized](att:<ATT>)\n\n![raw signal and norm](att:<ATT>)",
+    "worker": true
+   }
+  ],
+  "tiles": {
+   "health": {
+    "ack": null,
+    "cleared": true,
+    "figure": null,
+    "last_ack": null,
+    "latest": {
+     "figure": null,
+     "message": "Beam expected at es1; changed: beam expected False -> True; shutter: Closed -> Open",
+     "model": null,
+     "run_uids": [],
+     "severity": "ok",
+     "ts": 1800000000.0
+    },
+    "message": "No beam expected at es1: shutter closed (a plan is running); changed: beam expected True -> False; shutter: Open -> Closed",
+    "model": null,
+    "role": "health",
+    "run_uids": [],
+    "severity": "alert",
+    "ts": 1800000000.0
+   },
+   "integrity": null,
+   "notes": null,
+   "plotter": {
+    "ack": null,
+    "cleared": false,
+    "figure": "att:<ATT>",
+    "last_ack": null,
+    "latest": null,
+    "message": "scan 4 c_xas on s1: sc/i0; sc/i0 jump 0.85, J/N 46 (keys: [reduce.defaults.c_xas] rule 1); exit status abort, so left out of its series",
+    "model": null,
+    "role": "plotter",
+    "run_uids": [
+     "r4"
+    ],
+    "severity": "info",
+    "ts": 1800000000.0
+   }
+  }
+ }
+}

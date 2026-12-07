@@ -1,0 +1,291 @@
+#!/usr/bin/env bash
+# Start a Claude Code agent that opens an nbs-cli session and waits for
+# operator steering (Agents Log tab, `nbs-cli tell`, `nbs-cli stop`).
+#
+# When NBS_AGENT_UID is set (nbs-agents-runner does this for a session opened
+# with "New agent…" in nbs-gui), the session is already open: the agent attaches
+# to it, nbs-cli acts on it through NBS_AGENT_UID, and NBS_AGENT_GOAL is its goal.
+#
+#   claude-beamline              interactive: watch the transcript in this terminal
+#   claude-beamline --headless   unattended: claude -p, stream-json to stdout
+#   claude-beamline --headless --role assistant
+#                                one read-only beamline-assistant call; the runner
+#                                passes the triggering events in NBS_ASSISTANT_PROMPT,
+#                                and for a headless role NBS_CLI_ROLE=assistant:NAME
+#                                and its skill in NBS_ASSISTANT_SKILL
+#
+# Extra arguments are passed to claude. NBS_CLI_CONFIG selects the nbs-cli config
+# (default config/nbs-cli.toml under $NBS_AGENTS_HOME). Run it from the folder you want the agent to
+# work in (plots, scratch files); the assistant runs in its own workdir.
+#
+#   claude-beamline --beamline NAME ...
+#                                use that beamline's files under $NBS_AGENTS_HOME
+#                                (default $NBS_BEAMLINE, which the runner sets, or the
+#                                only one set up)
+#
+# NBS_ENV_DIR names the python environment holding nbs-cli (the runner and the
+# claude-beamline console script set it; default: the one nbs-cli on PATH is in).
+#
+# `--sandbox NAME` (else NBS_CLAUDE_SANDBOX, else [nbs_cli] claude_sandbox, default
+# none) picks the wrapper Claude runs in. `bwclaude` (n2snscripts) runs it through
+# the NSLS-II API gateway, as beamline packages such as sst-assistant set by
+# default; `none` runs it directly. The gateway host and key come from
+# AIFAPIM_HOST and AIFAPIM_API_KEY in the environment (usually loaded from a
+# gpg-encrypted .env before the runner starts). Without them, they are sourced from
+# NBS_GATEWAY_ENV (default the beamline's config/gateway.env), which must be mode 600.
+# NBS_BWCLAUDE names the wrapper if it is not on PATH. bwclaude's network is
+# private: services on this machine's loopback (QueueServer, Tiled, Redis, agent
+# log) are reachable only through the ports listed in [nbs_cli] claude_host_ports.
+set -euo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+headless=0
+role=driver
+sandbox="${NBS_CLAUDE_SANDBOX:-}"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --headless) headless=1; shift ;;
+        --role) role="${2:?--role needs driver or assistant}"; shift 2 ;;
+        --sandbox) sandbox="${2:?--sandbox needs bwclaude or none}"; shift 2 ;;
+        --beamline) export NBS_BEAMLINE="${2:?--beamline needs a name}"; shift 2 ;;
+        # Inside bwclaude: restore the NBS_* settings its clean environment dropped.
+        --env)
+            name="${2%%=*}"
+            [[ "$name" =~ ^NBS_[A-Z0-9_]+$ ]] || { echo "--env takes NBS_NAME=value" >&2; exit 2; }
+            export "$name=${2#*=}"
+            shift 2 ;;
+        *) break ;;
+    esac
+done
+
+# After the options: inside bwclaude, NBS_ENV_DIR comes back through --env
+if [[ -z "${NBS_ENV_DIR:-}" ]]; then
+    nbs_cli="$(command -v nbs-cli || true)"
+    [[ -n "$nbs_cli" ]] || { echo "nbs-cli not found; set NBS_ENV_DIR to its python environment" >&2; exit 1; }
+    NBS_ENV_DIR="$(dirname "$(dirname "$nbs_cli")")"
+fi
+export NBS_ENV_DIR
+python="$NBS_ENV_DIR/bin/python"
+[[ -x "$python" ]] || { echo "no python at $python; check NBS_ENV_DIR" >&2; exit 1; }
+if [[ -z "$sandbox" ]]; then
+    sandbox="$("$python" -c 'from nbs_agents.cli.config import CliConfig
+print(CliConfig.load().claude_sandbox)')"
+fi
+
+case "$sandbox" in
+    ""|none) ;;
+    bwclaude)
+        bwclaude="${NBS_BWCLAUDE:-$(command -v bwclaude || true)}"
+        [[ -x "$bwclaude" ]] || { echo "bwclaude not found; put it on PATH or set NBS_BWCLAUDE" >&2; exit 1; }
+
+        # Default file locations come from nbs_agents.paths ($NBS_AGENTS_HOME).
+        read -r default_keyfile default_config < <("$python" -c 'from nbs_agents.paths import paths
+p = paths(); print(p.gateway_env, p.config_file)')
+        # The read-only Tiled key nbs-agents-runner keeps for agents (never the user's login)
+        tiled_key="$("$python" -c 'from nbs_agents.cli.config import CliConfig
+from nbs_agents.paths import paths
+print(CliConfig.load().tiled_api_key_file or paths().tiled_agent_key)')"
+        # Gateway host and key: the environment first, else a key file. The key is
+        # never printed: only the file's owner and mode are checked.
+        if [[ -z "${AIFAPIM_API_KEY:-}" || -z "${AIFAPIM_HOST:-}" ]]; then
+            keyfile="${NBS_GATEWAY_ENV:-$default_keyfile}"
+            [[ -f "$keyfile" ]] || { echo "set AIFAPIM_HOST and AIFAPIM_API_KEY (or write them to $keyfile)" >&2; exit 1; }
+            [[ -O "$keyfile" ]] || { echo "gateway key file $keyfile is not yours" >&2; exit 1; }
+            [[ "$(stat -c %a "$keyfile")" == 600 ]] || { echo "gateway key file $keyfile must be mode 600" >&2; exit 1; }
+            set -a
+            # shellcheck source=/dev/null
+            source "$keyfile"
+            set +a
+            [[ -n "${AIFAPIM_API_KEY:-}" && -n "${AIFAPIM_HOST:-}" ]] \
+                || { echo "$keyfile must set AIFAPIM_API_KEY and AIFAPIM_HOST" >&2; exit 1; }
+        fi
+
+        # bwclaude hides $HOME: mount the python environment and the source of its
+        # editable installs (scripts, skills), the nbs-cli config and the
+        # attachment store nbs-cli writes figures to.
+        attachments="$("$python" -c 'from nbs_agents.cli.config import CliConfig
+from nbs_agents.assistant.attachments import AttachmentStore
+print(AttachmentStore(CliConfig.load().attachments_dir or None).root)')"
+        mkdir -p "$attachments"
+        # bwclaude mounts every path at its resolved location, so a path through
+        # a symlink is missing inside: hand nbs-cli the resolved paths.
+        attachments="$(readlink -f "$attachments")"
+        export NBS_ATTACHMENTS_DIR="$attachments"
+        mounts=(--rw-path "$attachments")
+        while IFS= read -r code; do
+            mounts+=(--ro-path "$code")
+        done < <("$python" -m nbs_agents.assistant.resources code-paths)
+        # Knowledge base: human notes and the review record read-only, so agents
+        # can only append through nbs-cli and never approve their own notes; the
+        # agent folder holds their notes, drafts and appendices.
+        read -r kb_human kb_agent kb_review < <("$python" -c 'from nbs_agents.cli.config import CliConfig
+from nbs_agents.cli.kb import KnowledgeBase
+c = CliConfig.load(); kb = KnowledgeBase(c.kb_dir, c.kb_agent_dir, c.kb_review_dir)
+print(kb.human_dir or "-", kb.agent_dir, kb.review_dir)')
+        mkdir -p "$kb_agent" "$kb_review"
+        kb_agent="$(readlink -f "$kb_agent")" kb_review="$(readlink -f "$kb_review")"
+        export NBS_KB_AGENT_DIR="$kb_agent" NBS_KB_REVIEW_DIR="$kb_review"
+        mounts+=(--rw-path "$kb_agent" --ro-path "$kb_review")
+        if [[ "$kb_human" != - && -d "$kb_human" ]]; then
+            kb_human="$(readlink -f "$kb_human")"
+            export NBS_KB_DIR="$kb_human"
+            mounts+=(--ro-path "$kb_human")
+        fi
+        # Reference scans: approved entries and the review record read-only; agents
+        # write only drafts into their own folder.
+        read -r ref_human ref_agent ref_review < <("$python" -c 'from nbs_agents.cli.config import CliConfig
+from nbs_agents.cli.refs import ReferenceLibrary
+c = CliConfig.load(); r = ReferenceLibrary(c.ref_dir, c.ref_agent_dir, c.ref_review_dir)
+print(r.human_dir or "-", r.agent_dir, r.review_dir)')
+        mkdir -p "$ref_agent" "$ref_review"
+        ref_agent="$(readlink -f "$ref_agent")" ref_review="$(readlink -f "$ref_review")"
+        export NBS_REF_AGENT_DIR="$ref_agent" NBS_REF_REVIEW_DIR="$ref_review"
+        mounts+=(--rw-path "$ref_agent" --ro-path "$ref_review")
+        if [[ "$ref_human" != - && -d "$ref_human" ]]; then
+            ref_human="$(readlink -f "$ref_human")"
+            export NBS_REF_DIR="$ref_human"
+            mounts+=(--ro-path "$ref_human")
+        fi
+        # The profile's beam_map.toml names the status PVs nbs-cli reads
+        beam_map_file="$("$python" -c 'import os
+from nbs_agents.cli.config import CliConfig
+print(os.path.expanduser(CliConfig.load().beam_map_file) or "-")')"
+        if [[ "$beam_map_file" != - && -f "$beam_map_file" ]]; then
+            # bwclaude mounts the resolved path, so name that one inside too
+            beam_map_file="$(readlink -f "$beam_map_file")"
+            mounts+=(--ro-path "$beam_map_file")
+            export NBS_BEAM_MAP_FILE="$beam_map_file"
+        fi
+        # The profile's devices.toml, where nbs-reduce reads each device's _desc and _role
+        devices_file="$("$python" -c 'import os
+from nbs_agents.reduce.config import ReduceConfig
+print(os.path.expanduser(ReduceConfig.load().devices_file) or "-")')"
+        if [[ "$devices_file" != - && -f "$devices_file" ]]; then
+            devices_file="$(readlink -f "$devices_file")"
+            mounts+=(--ro-path "$devices_file")
+            export NBS_DEVICES_FILE="$devices_file"
+        fi
+        config="${NBS_CLI_CONFIG:-$default_config}"
+        [[ -f "$config" ]] && config="$(readlink -f "$config")" && mounts+=(--ro-path "$config")
+        # Name it explicitly inside, where $HOME looks different
+        export NBS_CLI_CONFIG="$config"
+        # Files the beamline package's nbs-cli needs inside (nbs_agents.sandbox_paths),
+        # such as a beamline Redis password; each named to nbs-cli by a variable
+        while IFS=$'\t' read -r path var; do
+            [[ -n "$path" ]] || continue
+            [[ -r "$path" ]] || { echo "$path is not readable (needed inside bwclaude for $var)" >&2; exit 1; }
+            [[ " ${mounts[*]} " == *" $path "* ]] || mounts+=(--ro-path "$path")
+            export "$var=$path"
+        done < <("$python" -m nbs_agents.assistant.resources sandbox-paths)
+        # Mount the key's folder, not the file, so the runner's replacements show through
+        mkdir -p -m 700 "$(dirname "$tiled_key")"
+        mounts+=(--ro-path "$(dirname "$tiled_key")")
+        export NBS_TILED_API_KEY_FILE="$tiled_key"
+
+        # bwclaude gives the sandbox a network of its own, where the host's
+        # loopback is out of reach: open the ports in claude_host_ports (the
+        # QueueServer, Tiled, Redis and agent log when they run on this machine).
+        # It warns, on stderr, about local services whose port is missing.
+        host_ports="$("$python" -m nbs_agents.assistant.resources host-ports)" \
+            || { echo "claude_host_ports in the nbs-cli config is not valid" >&2; exit 1; }
+        for port in $host_ports; do
+            mounts+=(--host-port "$port")
+        done
+
+        # ~/.claude/skills is hidden too, so give the driver its skill in the workdir.
+        if [[ "$role" == driver ]]; then
+            "$python" -m nbs_agents.assistant.resources skill beamline-steering
+        fi
+
+        # Already inside the sandbox: the inner run must not start another
+        inner=(--sandbox none --role "$role")
+        [[ $headless == 1 ]] && inner+=(--headless)
+        while IFS= read -r name; do
+            [[ "$name" == NBS_* && "$name" != NBS_CLAUDE_SANDBOX ]] && inner+=(--env "$name=${!name}")
+        done < <(compgen -e)
+        unset NBS_CLAUDE_SANDBOX
+        exec "$bwclaude" "${mounts[@]}" --exec "$here/claude-beamline" "${inner[@]}" "$@"
+        ;;
+    *) echo "unknown --sandbox $sandbox; use bwclaude or none" >&2; exit 2 ;;
+esac
+
+# Put nbs-cli on PATH from the python environment unless one is already there.
+if ! command -v nbs-cli >/dev/null 2>&1; then
+    export PATH="$NBS_ENV_DIR/bin:$PATH"
+fi
+command -v nbs-cli >/dev/null 2>&1 || { echo "nbs-cli not found in $NBS_ENV_DIR/bin" >&2; exit 1; }
+
+# Both roles read and add to the beamline knowledge base (nbs-cli kb). Skills are
+# written into the workdir with any beamline addenda appended.
+"$python" -m nbs_agents.assistant.resources skill beamline-knowledge
+# Both may reduce and plot runs from Tiled (nbs-reduce)
+"$python" -m nbs_agents.assistant.resources skill beamline-reduce
+# The assistant helps people build plan lists in nbs-gui's staging queue
+# (nbs-cli lets only its chat role propose)
+if [[ "$role" == assistant ]]; then
+    "$python" -m nbs_agents.assistant.resources skill beamline-staging
+fi
+
+system=()
+case "$role" in
+    driver)
+        # Mark this agent as the session's driver, so observers running `nbs-cli state`
+        # see its operator messages without marking them read.
+        export NBS_DRIVER="${NBS_DRIVER:-claude-beamline-$$-$(date +%s)}"
+
+        if [[ -n "${NBS_AGENT_UID:-}" ]]; then
+            prompt="Use the beamline-steering skill. Agent session ${NBS_AGENT_UID} is already open for you"
+            prompt+=" with goal: ${NBS_AGENT_GOAL:-none given}. nbs-cli acts on it through NBS_AGENT_UID;"
+            prompt+=" do not run nbs-cli open. Its autonomy level (agent.autonomy in nbs-cli state, and in every"
+            prompt+=" wait) says what you may do without asking; follow the skill's Autonomy section for it, and"
+            prompt+=" re-read it whenever the operator changes it. A goal that grants a standing go also counts as"
+            prompt+=" the go for its first plan."
+        else
+            prompt="Use the beamline-steering skill. Open an nbs-cli session and wait for operator steering."
+        fi
+        # Analysis: python only inside sandbox-python (no network, writes only the
+        # workdir); Write and Edit only in the workdir (Edit rules cover Write).
+        # Plain python stays disallowed.
+        export PATH="$here:$PATH"
+        tools=("Bash(nbs-cli:*)" "Bash(nbs-reduce:*)" "Read" "Skill" "Bash(sandbox-python:*)"
+               "Edit(./**)" "Glob" "Grep")
+        ;;
+    assistant)
+        # Read-only: nbs-cli refuses every verb that changes the queue or a driver's session.
+        # The chat role is "assistant", a headless role "assistant:NAME" (set by the runner)
+        [[ "${NBS_CLI_ROLE:-}" == assistant:* ]] || export NBS_CLI_ROLE=assistant
+        unset NBS_AGENT_UID NBS_AGENT_GOAL NBS_AGENT_OWNER
+        prompt="${NBS_ASSISTANT_PROMPT:-Follow the beamline assistant instructions in your system prompt. Review the latest runs and post anything the operator should know.}"
+        # The assistant's skill goes into the system prompt rather than being
+        # loaded as a skill: it is then part of the prefix every call shares,
+        # which the API caches, and no turn is spent loading it.
+        # NBS_ASSISTANT_SKILL is the role's skill ([assistant.roles.NAME] skill).
+        system=(--append-system-prompt-file "$("$python" -m nbs_agents.assistant.resources prompt "${NBS_ASSISTANT_SKILL:-beamline-assistant}")")
+        # Analysis only in sandbox-python, as for the driver; plain python is not allowed.
+        export PATH="$here:$PATH"
+        tools=("Read" "Skill" "Glob" "Grep" "Edit(./notebook/**)"
+               "Bash(sandbox-python:*)" "Bash(nbs-cli post:*)" "Bash(nbs-reduce:*)")
+        # role: the chat role reads the other roles and files requests to them (nbs-cli
+        # refuses it to headless roles); thread reads its threads; directive proposes
+        # (only a person confirms: nbs-cli refuses that to the assistant); staging proposes
+        # changes to nbs-gui's staging queue (only the chat role; a person accepts)
+        for verb in state beam plans samples metadata devices device diagnose run runs log attach kb ref role thread directive staging; do
+            tools+=("Bash(nbs-cli $verb:*)")
+        done
+        ;;
+    *) echo "unknown --role $role; use driver or assistant" >&2; exit 2 ;;
+esac
+
+# Claude Code's Bash sandbox (enforced by NSLS-II's managed settings) gives each
+# command no network, so nbs-cli could not reach Redis, the QueueServer or Tiled.
+# Run nbs-cli outside it; bwclaude still confines it, and the allow rules above
+# and nbs-cli's role decide what it may do. Only a call that is exactly
+# `nbs-cli ...` matches: a redirect, pipe or `&&` keeps the whole call sandboxed.
+# nbs-reduce reads only Tiled and writes only inside the working folder.
+settings='{"sandbox":{"excludedCommands":["nbs-cli *","nbs-reduce *"]}}'
+
+if [[ $headless == 1 ]]; then
+    exec claude -p "$prompt" "${system[@]}" --settings "$settings" --allowedTools "${tools[@]}" --output-format stream-json --verbose "$@"
+fi
+exec claude "${system[@]}" --settings "$settings" --allowedTools "${tools[@]}" "$@" -- "$prompt"

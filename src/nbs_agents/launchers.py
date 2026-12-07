@@ -7,7 +7,8 @@ A package that can launch an agent from a goal declares a function under the
     [project.entry-points."nbs_agents.launchers"]
     claude = "some_package.launcher:claude_launch_parameters"
 
-The function is called as ``func(goal, budget)`` and returns the
+The function is called as ``func(goal, budget)``, or
+``func(goal, budget, autonomy)`` when an autonomy level was chosen, and returns the
 ``open_agent`` parameters for that agent (it raises ``ValueError`` on a bad
 goal or budget). The Qt "New agent…" dialog and agent block offer every
 installed launcher; with none installed they offer nothing.
@@ -40,16 +41,17 @@ def launcher_names() -> list[str]:
     return sorted(_launchers())
 
 
-def launch_parameters(name: str, goal: str, budget: Optional[str] = None) -> dict:
+def launch_parameters(name: str, goal: str, budget: Optional[str] = None, autonomy: Optional[str] = None) -> dict:
     """
     ``open_agent`` parameters to launch agent ``name`` with ``goal``.
 
     Raises
     ------
     ValueError
-        If ``name`` has no launcher, or the goal or budget is not valid.
+        If ``name`` has no launcher, or the goal, budget or autonomy is not valid.
     """
     func = _launchers().get(name)
     if func is None:
         raise ValueError(f"no launcher installed for agent {name!r}")
-    return func(goal, budget)
+    # A launcher that predates autonomy levels takes only (goal, budget)
+    return func(goal, budget, autonomy) if autonomy else func(goal, budget)
