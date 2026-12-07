@@ -367,6 +367,306 @@
    "integrity": null
   }
  },
+ "engineering_calls": [
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-1",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "1",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_count s1 (scan 11) (runs: c1)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 11 nbs_count success on s1, 3 pts, i0 114\",\"source\":\"assistant\",\"run_uid\":\"c1\",\"exit_status\":\"success\",\"scan_id\":11,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 12 nbs_scan success on s1, 21 pts, i0 51.4\",\"source\":\"assistant\",\"run_uid\":\"m1\",\"exit_status\":\"success\",\"scan_id\":12,\"plan\":\"nbs_scan\",\"sample\":\"s1\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  },
+  {
+   "args": [
+    "--role",
+    "assistant",
+    "--model",
+    "sonnet"
+   ],
+   "driver": "assistant-call-2",
+   "env": {
+    "NBS_AGENT_UID": "",
+    "NBS_ASSISTANT_CALL": "2",
+    "NBS_ASSISTANT_PROMPT": "Follow the beamline assistant instructions in your system prompt. You are the read-only beamline assistant;\ntoday's record is assistant-20270115. You observe and advise only: never try to control\nthe beamline (no queue changes, no device moves, no queue server, 0MQ or Redis access\nfrom python or anything else; python is for analysing data only).\nThese events triggered this call:\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_scan s1 (scan 12) (runs: m1)\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of fly_max s1 (scan 13) (runs: f1)\n- [group_end] 08:01:00 group finished (the next run changed plan, sample or edge): 1 run(s) of nbs_count s1 (scan 14) (runs: c2)\n\nSnapshot taken at 08:01:00, when this call started. Use it instead of running\n`nbs-cli state`, `beam` or `log` or reading the notebook again; fetch only what\nis missing here, cut short, or may have changed since.\n\n## Beamline state (nbs-cli state)\n{\"manager_state\":\"idle\",\"queue\":[],\"beam\":{\"expected\":true,\"endstation\":\"es1\",\"reason\":null}}\n\n## Driver sessions\n{\"driver_active\":false,\"drivers\":[]}\n\n## Today's record, last 20 entries (nbs-cli log)\n[{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 11 nbs_count success on s1, 3 pts, i0 114\",\"source\":\"assistant\",\"run_uid\":\"c1\",\"exit_status\":\"success\",\"scan_id\":11,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 12 nbs_scan success on s1, 21 pts, i0 51.4\",\"source\":\"assistant\",\"run_uid\":\"m1\",\"exit_status\":\"success\",\"scan_id\":12,\"plan\":\"nbs_scan\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 13 fly_max success on s1, 11 pts, i0 110\",\"source\":\"assistant\",\"run_uid\":\"f1\",\"exit_status\":\"success\",\"scan_id\":13,\"plan\":\"fly_max\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 14 nbs_count success on s1, 3 pts, i0 0\",\"source\":\"assistant\",\"run_uid\":\"c2\",\"exit_status\":\"success\",\"scan_id\":14,\"plan\":\"nbs_count\",\"sample\":\"s1\"},{\"t\":1800000060.0,\"kind\":\"run\",\"text\":\"scan 15 nbs_grid_scan success on s1, 6 pts, i0 110\",\"source\":\"assistant\",\"run_uid\":\"g1\",\"exit_status\":\"success\",\"scan_id\":15,\"plan\":\"nbs_grid_scan\",\"sample\":\"s1\"}]\n\n## Your notebook\n(empty)\nPost only what the operator needs, then end your turn.",
+    "NBS_ASSISTANT_SKILL": "beamline-assistant",
+    "NBS_CLI_ROLE": "assistant",
+    "NBS_MODEL": "sonnet",
+    "NBS_RECHECK_OF": ""
+   },
+   "role": "manager",
+   "uid": "assistant-20270115"
+  }
+ ],
+ "engineering_records": {
+  "integrity": [],
+  "manager": [
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_count",
+    "run_uid": "c1",
+    "sample": "s1",
+    "scan_id": 11,
+    "source": "assistant",
+    "text": "scan 11 nbs_count success on s1, 3 pts, i0 114"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_scan",
+    "run_uid": "m1",
+    "sample": "s1",
+    "scan_id": 12,
+    "source": "assistant",
+    "text": "scan 12 nbs_scan success on s1, 21 pts, i0 51.4"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "fly_max",
+    "run_uid": "f1",
+    "sample": "s1",
+    "scan_id": 13,
+    "source": "assistant",
+    "text": "scan 13 fly_max success on s1, 11 pts, i0 110"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_count",
+    "run_uid": "c2",
+    "sample": "s1",
+    "scan_id": 14,
+    "source": "assistant",
+    "text": "scan 14 nbs_count success on s1, 3 pts, i0 0"
+   },
+   {
+    "exit_status": "success",
+    "kind": "run",
+    "plan": "nbs_grid_scan",
+    "run_uid": "g1",
+    "sample": "s1",
+    "scan_id": 15,
+    "source": "assistant",
+    "text": "scan 15 nbs_grid_scan success on s1, 6 pts, i0 110"
+   }
+  ],
+  "plotter": [
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "c1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 11 nbs_count on s1 (count, 3 pts): i0 114 \u00b1 0.4, sc 2.21e+03 \u00b1 12",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "c1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 11 nbs_count on s1 (count, 3 pts): i0 114 \u00b1 0.4, sc 2.21e+03 \u00b1 12\n\n![each detector's mean](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "m1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 12 nbs_scan on s1 (scan, 21 pts): i0 max 120 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45); sc max 2.21e+03 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "m1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 12 nbs_scan on s1 (scan, 21 pts): i0 max 120 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45); sc max 2.21e+03 at -0.1 (plateau -0.1 to 0.1, FWHM 0.45)\n\n![each detector against mir1_pitch](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "f1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 13 fly_max on s1 (fly, 11 pts): ref max 9 at 1.43 (plateau 1.4 to 1.5, FWHM 0.2)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "f1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 13 fly_max on s1 (fly, 11 pts): ref max 9 at 1.43 (plateau 1.4 to 1.5, FWHM 0.2)\n\n![each detector against grating](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "c2"
+    ],
+    "severity": "info",
+    "source": "assistant:plotter",
+    "text": "scan 14 nbs_count on s1 (count, 3 pts): i0 0, sc 0, fs1_cam_stats1_total 5.2e+06 \u00b1 1.1e+03, fs1_cam_stats1_centroid_x 311 \u00b1 0.2, fs1_cam_stats1_centroid_y 240 \u00b1 0.3; i0, sc zero: screen in?",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "c2"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 14 nbs_count on s1 (count, 3 pts): i0 0, sc 0, fs1_cam_stats1_total 5.2e+06 \u00b1 1.1e+03, fs1_cam_stats1_centroid_x 311 \u00b1 0.2, fs1_cam_stats1_centroid_y 240 \u00b1 0.3; i0, sc zero: screen in?\n\n![each detector's mean](att:<ATT>)",
+    "worker": true
+   },
+   {
+    "figure": "att:<ATT>",
+    "kind": "tile",
+    "run_uids": [
+     "g1"
+    ],
+    "severity": "ok",
+    "source": "assistant:plotter",
+    "text": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)",
+    "worker": true
+   },
+   {
+    "kind": "summary",
+    "run_uids": [
+     "g1"
+    ],
+    "source": "assistant:plotter",
+    "text": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)\n\n![a map of each detector](att:<ATT>)",
+    "worker": true
+   }
+  ],
+  "reduce": [
+   [
+    "summary",
+    "c1",
+    "--type",
+    "count"
+   ],
+   [
+    "plot",
+    "c1",
+    "--kind",
+    "bars",
+    "-o",
+    "plots/scan11-bars.png",
+    "--type",
+    "count"
+   ],
+   [
+    "summary",
+    "m1",
+    "--type",
+    "scan"
+   ],
+   [
+    "plot",
+    "m1",
+    "--kind",
+    "panels",
+    "-o",
+    "plots/scan12-panels.png",
+    "--type",
+    "scan"
+   ],
+   [
+    "summary",
+    "f1",
+    "--type",
+    "fly"
+   ],
+   [
+    "plot",
+    "f1",
+    "--kind",
+    "panels",
+    "-o",
+    "plots/scan13-panels.png",
+    "--mark-max",
+    "--type",
+    "fly"
+   ],
+   [
+    "summary",
+    "c2",
+    "--type",
+    "count"
+   ],
+   [
+    "plot",
+    "c2",
+    "--kind",
+    "bars",
+    "-o",
+    "plots/scan14-bars.png",
+    "--type",
+    "count"
+   ],
+   [
+    "summary",
+    "g1",
+    "--type",
+    "grid"
+   ],
+   [
+    "plot",
+    "g1",
+    "--kind",
+    "map",
+    "-o",
+    "plots/scan15-map.png",
+    "--type",
+    "grid"
+   ]
+  ],
+  "tiles": {
+   "integrity": null,
+   "plotter": {
+    "ack": null,
+    "cleared": false,
+    "figure": "att:<ATT>",
+    "last_ack": null,
+    "latest": null,
+    "message": "scan 15 nbs_grid_scan on s1 (grid, 6 pts)",
+    "model": null,
+    "role": "plotter",
+    "run_uids": [
+     "g1"
+    ],
+    "severity": "ok",
+    "ts": 1800000060.0
+   }
+  }
+ },
  "failure_calls": [
   {
    "args": [

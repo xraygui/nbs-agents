@@ -27,7 +27,7 @@ from nbs_agents.tiles import TileStore
 
 from test_assistant_agent import Clock, role_views, xas_run
 from test_assistant_manager import Launcher, driver, driver_run
-from test_assistant_workers import FakeReduce, summary_out
+from test_assistant_workers import FakeReduce, check, engineering_run, generic_out, summary_out
 
 GOLDEN = Path(__file__).parent / "data" / "assistant_golden.json"
 T0 = 1_800_000_000.0
@@ -300,6 +300,59 @@ class PlotSettingsGoldenTests(GoldenCase):
         self.check("plot_settings_calls", self.calls())
         self.check("plot_settings_records", self.records("manager", "plotter") | {
             "reduce": reduce.calls, "refused": refused})
+
+
+class EngineeringGoldenTests(GoldenCase):
+    """Runs that are not spectra: a short count, a mirror scan's plateau, a fly scan, a camera count, a grid."""
+
+    def test_engineering_runs(self):
+        import numpy as np
+
+        self.make(ROLES)
+        plotter = self.agent.roles["plotter"].impl
+        plotter.submit = plotter.handle
+        plotter.attachments = AttachmentStore(tempfile.mkdtemp())
+        self.normalize.folders.append(str(plotter.attachments.root))
+        reduce = FakeReduce()
+        plotter.reduce = reduce
+        self.clock.t += 60
+        # A 3-point count
+        reduce.summary = generic_out("count", {"i0": check(113.7, std=0.4), "sc": check(2210.0, std=12.0)})
+        self.agent.on_run_stop(engineering_run("c1", 11, "nbs_count", {"i0": [113.0, 114.0, 114.0],
+                                                                       "sc": [2200.0, 2210.0, 2220.0]}))
+        # A mirror pitch scan with a plateau
+        x = np.round(np.linspace(-0.5, 0.5, 21), 6)
+        i0 = np.where(np.abs(x) <= 0.1, 120.0, np.maximum(0.0, 120 - 480 * (np.abs(x) - 0.1)))
+        peak = {"max": 120.0, "max_at": -0.1, "min": 0.0, "fwhm": 0.45, "plateau": [-0.1, 0.1], "centroid": 0.0,
+                "max_at_edge": False, "flat": False}
+        reduce.summary = generic_out("scan", {"i0": check(70.0, peak=peak), "sc": check(1300.0, peak={
+            **peak, "max": 2210.0})}, x="mir1_pitch")
+        self.agent.on_run_stop(engineering_run("m1", 12, "nbs_scan", {"mir1_pitch": list(x), "i0": list(i0),
+                                                                      "sc": list(i0 * 18)}, dims=["mir1_pitch"]))
+        # A fly scan of the grating, maximizing ref
+        g = np.linspace(1.0, 2.0, 11)
+        reduce.summary = generic_out("fly", {"ref": check(3.0, peak={
+            "max": 9.0, "max_at": 1.43, "min": 0.1, "fwhm": 0.2, "plateau": [1.4, 1.5], "centroid": 1.45,
+            "max_at_edge": False, "flat": False})}, x="grating")
+        self.agent.on_run_stop(engineering_run("f1", 13, "fly_max", {"grating": list(g), "i0": [110.0] * 11,
+                                                                     "ref": list(9 * np.exp(-(g - 1.43) ** 2 / 0.01))},
+                                               dims=["grating"], maximizer_args={"max_channel": "ref"}))
+        # A camera count with the screen in: i0 and sc zero
+        reduce.summary = generic_out("count", {
+            "i0": check(0.0, ["zero"]), "sc": check(0.0, ["zero"]),
+            "fs1_cam_stats1_total": check(5.2e6, std=1.1e3), "fs1_cam_stats1_centroid_x": check(311.4, std=0.2),
+            "fs1_cam_stats1_centroid_y": check(240.2, std=0.3)})
+        self.agent.on_run_stop(engineering_run("c2", 14, "nbs_count", {
+            "i0": [0.0] * 3, "sc": [0.0] * 3, "fs1_cam_stats1_total": [5.2e6] * 3,
+            "fs1_cam_stats1_centroid_x": [311.4] * 3, "fs1_cam_stats1_centroid_y": [240.2] * 3}))
+        # A 2x3 grid
+        reduce.summary = generic_out("grid", {"sc": check(5.0), "i0": check(110.0)}, x="x")
+        self.agent.on_run_stop(engineering_run("g1", 15, "nbs_grid_scan", {
+            "y": [0, 0, 0, 1, 1, 1], "x": [0, 1, 2, 2, 1, 0], "i0": [110.0] * 6, "sc": [1, 2, 3, 6, 5, 4]},
+            dims=["y", "x"], shape=[2, 3], snaking=[False, True]))
+        self.finish_all()
+        self.check("engineering_calls", self.calls())
+        self.check("engineering_records", self.records("manager", "plotter", "integrity") | {"reduce": reduce.calls})
 
 
 class DirectiveCheckinGoldenTests(GoldenCase):
