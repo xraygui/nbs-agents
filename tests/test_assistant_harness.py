@@ -126,6 +126,58 @@ class ExitTests(HarnessCase):
         self.assertEqual(self.log.get(self.agent.chat.uid)["log"][-1]["text"], "from a thread")
 
 
+class RestartTests(HarnessCase):
+    def again(self):
+        """A new assistant on the same agent log, as after a runner restart."""
+        agent = Assistant(self.config, self.beamline, None, self.log, self.launcher, signal="sc", norm="i0",
+                          clock=self.clock)
+        agent.open_log()
+        agent.records.load_triage()
+        return agent
+
+    def test_a_restart_keeps_the_group_and_the_history(self):
+        for n in (1, 2, 3):
+            self.agent.on_run_stop(xas_run(f"r{n}", n, i0=100.0 + n))
+        saved = self.log.get(self.agent.agent_uid)["triage"]
+        self.assertEqual([g["uid"] for g in saved["group"]], ["r1", "r2", "r3"])
+        self.assertEqual([h["uid"] for h in saved["history"]], ["r1", "r2", "r3"])
+        again = self.again()
+        self.assertEqual([g["uid"] for g in again.triage.group], ["r1", "r2", "r3"])
+        self.assertEqual([f.uid for f in again.triage.history.recent()], ["r1", "r2", "r3"])
+        self.assertEqual(again.triage.history.recent()[-1], self.agent.triage.history.recent()[-1])
+        # The group goes on: a run of another sample ends it, with the three runs from before the restart
+        again.on_run_stop(xas_run("r4", 4, sample="s2"))
+        record = self.log.get(again.agent_uid)["triage"]
+        self.assertEqual([g["uid"] for g in record["group"]], ["r4"])
+        self.assertEqual(len(record["history"]), 4)
+        prompt = self.launcher.calls[-1]["env"]["NBS_ASSISTANT_PROMPT"]
+        self.assertIn("group finished", prompt)
+        self.assertIn("scan 3", prompt)
+
+    def test_the_history_still_judges_after_a_restart(self):
+        for n in (1, 2):
+            self.agent.on_run_stop(xas_run(f"r{n}", n, i0=100.0))
+        again = self.again()
+        result = again.triage.observe(self.facts_like("r3", i0=10.0))
+        self.assertTrue(any("well below recent baseline" in f for f in result["flags"]), result)
+
+    def facts_like(self, uid, i0):
+        last = self.agent.triage.group[-1]
+        metrics = {"stats": {"points": 60, "detectors": {"i0": {"mean": i0}}}}
+        return {**last, "uid": uid, "scan_id": 3, "metrics": metrics}
+
+    def test_yesterdays_record_gives_the_history_but_not_the_group(self):
+        self.agent.on_run_stop(xas_run("r1", 1))
+        self.clock.t += 86400
+        again = self.again()
+        self.assertEqual(again.triage.group, [])
+        self.assertEqual([f.uid for f in again.triage.history.recent()], ["r1"])
+
+    def test_nothing_saved_is_nothing_restored(self):
+        again = self.again()
+        self.assertEqual((again.triage.group, len(again.triage.history)), ([], 0))
+
+
 class GuardTests(unittest.TestCase):
     def test_guarded(self):
         with self.assertLogs("nbs_agents.assistant.harness", "ERROR") as logs, guarded("Could not %s", "x") as g:

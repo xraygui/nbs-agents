@@ -2,7 +2,8 @@
 ``Records``: each role's daily agent-log record. Opening and rolling them
 over at midnight, the heartbeat, the runner's own entries, and the call
 bookkeeping a record keeps (``last_call``, ``call_events``, the served
-model on a call's posts, the notebook of a headless role).
+model on a call's posts, the notebook of a headless role, and triage's
+current group and recent history, so a restarted runner goes on with them).
 """
 
 import logging
@@ -19,6 +20,7 @@ LOGGER = logging.getLogger(__name__)
 # Calls whose events the record keeps, so a post can be re-checked later
 CALL_EVENTS_KEPT = 30
 HEARTBEAT_S = 30.0
+DAY_S = 86400.0
 
 
 @dataclass
@@ -160,6 +162,29 @@ class Records:
                 self.a.agent_log.annotate(
                     call.uid, lambda e: e.get("call") == call.n and e.get("model") != served, served_model=served,
                 )
+
+    def save_triage(self, state: dict[str, Any]) -> None:
+        """Keep triage's group and recent history in the chat role's record (``triage``), for a restart."""
+        with guarded("Could not keep triage's state in the assistant record"):
+            self.a.agent_log.update(self.a.agent_uid, triage={"t": self.a.clock(), **state})
+
+    def load_triage(self) -> None:
+        """
+        After a restart: take back triage's group and history from today's
+        chat record, else yesterday's (the history only: its group is over).
+        """
+        a = self.a
+        now = a.clock()
+        for uid, today in ((a.agent_uid, True), (assistant_uid(now - DAY_S), False)):
+            with guarded("Could not read triage's state from %s", uid) as g:
+                state = (a.agent_log.get(uid) or {}).get("triage")
+            if g.failed or not isinstance(state, dict):
+                continue
+            with a.locked():
+                n = a.triage.restore(state, group=today)
+            LOGGER.info("Assistant triage restored %d runs (and %d in the group) from %s", n,
+                        len(a.triage.group), uid)
+            return
 
     def save_notebook(self, slot: Any) -> None:
         """Keep a headless role's notebook in its record, where ``nbs-cli role show`` reads it."""

@@ -24,8 +24,9 @@ calls
 conversations
     The thread sessions: new, resumed, retried in a new session, closed.
 records
-    Each role's daily record: rollover, heartbeat, runner entries, and the
-    bookkeeping of each call (``last_call``, ``call_events``).
+    Each role's daily record: rollover, heartbeat, runner entries, the
+    bookkeeping of each call (``last_call``, ``call_events``), and triage's
+    group and recent history (``triage``), which a restarted runner takes back.
 actions
     Carries out the actions roles return (posts, tiles, events, replies,
     notes, state, notebook entries).

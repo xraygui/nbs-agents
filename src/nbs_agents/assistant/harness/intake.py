@@ -6,6 +6,8 @@ re-checks), requests from the chat role to a headless one, and the queue
 going idle, which ends the current group of runs.
 """
 
+import dataclasses
+import json
 import logging
 import time
 from typing import Any, Optional
@@ -23,6 +25,9 @@ from ..types import Event
 from .guard import guarded
 
 LOGGER = logging.getLogger(__name__)
+
+# Runs of triage's history kept in the chat role's record across a restart
+SAVED_HISTORY_RUNS = 100
 
 SENTINEL_PLANS = (OPEN_AGENT_PLAN, CLOSE_AGENT_PLAN)
 
@@ -162,6 +167,36 @@ class Triage:
         self.group.append(facts)
         return {"alerts": alerts, "flags": flags, "ended_group": ended, "driver_run": driver_run}
 
+    def snapshot(self) -> dict[str, Any]:
+        """
+        What a restarted runner needs to go on: the current group and the
+        newest ``SAVED_HISTORY_RUNS`` runs of the history, as plain JSON.
+        """
+        state = {"group": self.group,
+                 "history": [dataclasses.asdict(f) for f in self.history.recent(SAVED_HISTORY_RUNS)]}
+        return json.loads(json.dumps(state, default=_plain))
+
+    def restore(self, state: dict[str, Any], group: bool = True) -> int:
+        """
+        Take back a ``snapshot`` (after a restart), unless triage already has
+        runs. With ``group`` false, only the history (the group was another
+        day's). Returns the runs restored to the history.
+        """
+        if self.group or len(self.history):
+            return 0
+        fields = {f.name for f in dataclasses.fields(RunFacts)}
+        runs = []
+        for entry in state.get("history") or []:
+            try:
+                facts = RunFacts(**{k: v for k, v in entry.items() if k in fields})
+            except TypeError:
+                continue
+            runs.append(dataclasses.replace(facts, data_keys=tuple(facts.data_keys)))
+        self.history = RunHistory(runs, keep=self.history.keep)
+        if group:
+            self.group = [g for g in state.get("group") or [] if isinstance(g, dict) and g.get("uid")]
+        return len(runs)
+
     def end_group(self) -> list[dict[str, Any]]:
         """
         Close the current group, for example when the queue goes idle.
@@ -173,6 +208,17 @@ class Triage:
         """
         ended, self.group = self.group, []
         return ended
+
+
+def _plain(value: Any) -> Any:
+    """A numpy scalar or array (or anything else JSON lacks) as plain JSON."""
+    for attr in ("item", "tolist"):
+        if hasattr(value, attr):
+            try:
+                return getattr(value, attr)()
+            except (TypeError, ValueError):
+                pass
+    return str(value)
 
 
 class Intake:
@@ -229,6 +275,7 @@ class Intake:
         with a.locked():
             a.records.roll_day()
             result = a.triage.observe(facts, beam)
+            a.after(a.records.save_triage, a.triage.snapshot())
             self.last_run_t = a.clock()
             refs = {
                 k: facts.get(k)
@@ -283,6 +330,7 @@ class Intake:
         if state == "idle" and previous not in (None, "idle"):
             runs = a.triage.end_group()
             if runs:
+                a.after(a.records.save_triage, a.triage.snapshot())
                 self.group_ended(runs, "the queue went idle")
 
     # ---------------------------------------------------------------- messages

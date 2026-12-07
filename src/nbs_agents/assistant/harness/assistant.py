@@ -241,11 +241,12 @@ class Assistant:
     # -------------------------------------------------------------- lifecycle
 
     def start(self) -> None:
-        """Prepare the workdirs, open today's records and start the timer thread."""
+        """Prepare the workdirs, open today's records, take back triage's state (after a restart) and start the timer thread."""
         for slot in self.roles.values():
             with guarded("Could not prepare the %s role's workdir %s", slot.name, slot.role.workdir):
                 prepare_workdir(slot.role.workdir, cli_role=slot.cli_role)
         self.open_log()
+        self.records.load_triage()
         self.conversations.reset()
         self._thread = threading.Thread(target=self._loop, name="assistant", daemon=True)
         self._thread.start()
